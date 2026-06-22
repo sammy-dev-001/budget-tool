@@ -37,8 +37,42 @@ export function getDatabase(): SQLite.SQLiteDatabase {
 }
 
 // ─────────────────────────────────────────────────────────────
-// SCHEMA
+// SCHEMA & TYPED INTERFACES
 // ─────────────────────────────────────────────────────────────
+
+export interface CategoryRow {
+  id: number;
+  name: string;
+  icon: string | null;
+  color: string | null;
+  created_at: string;
+}
+
+/** Shape of a row as returned by SELECT queries */
+export interface TransactionRow {
+  id: number;
+  amount: number;
+  type: 'income' | 'expense';
+  category: string; // Legacy text field (backward compat)
+  category_id: number | null;
+  category_name?: string;
+  category_icon?: string | null;
+  category_color?: string | null;
+  description: string;
+  raw: string;
+  date: string;
+  created_at: string;
+}
+
+const CREATE_CATEGORIES_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS categories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL UNIQUE,
+    icon        TEXT,
+    color       TEXT,
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+  );
+`.trim();
 
 /**
  * Table: transactions
@@ -47,7 +81,8 @@ export function getDatabase(): SQLite.SQLiteDatabase {
  *   id          – auto-incrementing primary key
  *   amount      – REAL (e.g. 5.50)
  *   type        – TEXT  'income' | 'expense'
- *   category    – TEXT  e.g. 'Food', 'Transport', 'Uncategorized'
+ *   category    – TEXT  legacy column (e.g. 'Food', 'Transport')
+ *   category_id – INTEGER foreign key referencing categories
  *   description – TEXT  cleaned description string
  *   raw         – TEXT  original user input (for audit / undo)
  *   date        – TEXT  ISO-8601 timestamp from processTransaction
@@ -59,10 +94,12 @@ const CREATE_TABLE_SQL = `
     amount      REAL    NOT NULL,
     type        TEXT    NOT NULL CHECK(type IN ('income', 'expense')),
     category    TEXT    NOT NULL DEFAULT 'Uncategorized',
+    category_id INTEGER,
     description TEXT    NOT NULL DEFAULT '',
     raw         TEXT    NOT NULL DEFAULT '',
     date        TEXT    NOT NULL,
-    created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE SET NULL
   );
 `.trim();
 
@@ -72,16 +109,68 @@ const CREATE_INDEX_SQL = `
 `.trim();
 
 // ─────────────────────────────────────────────────────────────
-// INIT
+// INIT & MIGRATION
 // ─────────────────────────────────────────────────────────────
+
+/**
+ * Runs migration check to add Category support to existing database schemas.
+ */
+async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
+  // Ensure categories table exists
+  await db.execAsync(CREATE_CATEGORIES_TABLE_SQL);
+
+  // Check if category_id column exists in transactions
+  const tableInfo = await db.getAllAsync<{ name: string }>('PRAGMA table_info(transactions);');
+  const hasCategoryId = tableInfo.some((col) => col.name === 'category_id');
+
+  // Insert default categories if none exist
+  const existingCount = await db.getAllAsync<{ count: number }>('SELECT COUNT(*) as count FROM categories;');
+  if (existingCount[0].count === 0) {
+    const defaultCategories = [
+      { name: 'Food', icon: '🍔', color: '#EF4444' },
+      { name: 'Transport', icon: '🚗', color: '#3B82F6' },
+      { name: 'Utilities', icon: '💡', color: '#F59E0B' },
+      { name: 'Entertainment', icon: '🎮', color: '#10B981' },
+      { name: 'Salary', icon: '💰', color: '#10B981' },
+      { name: 'Uncategorized', icon: '🏷️', color: '#6B7280' },
+    ];
+    for (const cat of defaultCategories) {
+      await db.runAsync(
+        'INSERT OR IGNORE INTO categories (name, icon, color) VALUES (?, ?, ?);',
+        [cat.name, cat.icon, cat.color]
+      );
+    }
+  }
+
+  if (!hasCategoryId) {
+    await db.withTransactionAsync(async () => {
+      // Add category_id column
+      await db.execAsync('ALTER TABLE transactions ADD COLUMN category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL;');
+
+      // Map existing category strings to category IDs
+      const categories = await db.getAllAsync<{ id: number; name: string }>('SELECT id, name FROM categories;');
+      for (const cat of categories) {
+        await db.runAsync(
+          'UPDATE transactions SET category_id = ? WHERE category = ?;',
+          [cat.id, cat.name]
+        );
+      }
+
+      // Default the remaining to Uncategorized category ID
+      const uncategorized = categories.find((c) => c.name === 'Uncategorized');
+      if (uncategorized) {
+        await db.runAsync(
+          'UPDATE transactions SET category_id = ? WHERE category_id IS NULL;',
+          [uncategorized.id]
+        );
+      }
+    });
+  }
+}
 
 /**
  * Opens the SQLite database and runs the schema migrations.
  * Safe to call multiple times — idempotent.
- *
- * @example
- *   // App.tsx
- *   useEffect(() => { initDatabase(); }, []);
  */
 export async function initDatabase(): Promise<void> {
   if (_db) return; // already initialized
@@ -91,12 +180,13 @@ export async function initDatabase(): Promise<void> {
 
     // Use WAL mode for better concurrent read performance
     await _db.execAsync('PRAGMA journal_mode = WAL;');
+    await _db.execAsync('PRAGMA foreign_keys = ON;');
 
-    // Create table + index inside a transaction for atomicity
-    await _db.withTransactionAsync(async () => {
-      await _db!.execAsync(CREATE_TABLE_SQL);
-      await _db!.execAsync(CREATE_INDEX_SQL);
-    });
+    // Create tables + run migration
+    await migrateDatabase(_db);
+
+    // Ensure index exists
+    await _db.execAsync(CREATE_INDEX_SQL);
 
     if (__DEV__) {
       console.log('[db] ✅ Database ready:', DB_NAME);
@@ -108,24 +198,54 @@ export async function initDatabase(): Promise<void> {
 }
 
 // ─────────────────────────────────────────────────────────────
-// TYPED ROW INTERFACE
+// LOW-LEVEL HELPERS & REPOSITORIES
 // ─────────────────────────────────────────────────────────────
 
-/** Shape of a row as returned by SELECT queries */
-export interface TransactionRow {
-  id: number;
-  amount: number;
-  type: 'income' | 'expense';
-  category: string;
-  description: string;
-  raw: string;
-  date: string;
-  created_at: string;
+const SELECT_TRANSACTIONS_JOIN = `
+  SELECT 
+    t.id, t.amount, t.type, t.description, t.raw, t.date, t.created_at, t.category_id,
+    COALESCE(c.name, t.category) AS category,
+    c.name AS category_name,
+    c.icon AS category_icon,
+    c.color AS category_color
+  FROM transactions t
+  LEFT JOIN categories c ON t.category_id = c.id
+`;
+
+/**
+ * Resolves a category name to its corresponding database ID.
+ * Creates the category if it does not already exist.
+ */
+async function resolveCategoryId(name: string): Promise<number> {
+  const db = getDatabase();
+  const rows = await db.getAllAsync<{ id: number }>('SELECT id FROM categories WHERE name = ? COLLATE NOCASE LIMIT 1;', [name]);
+  if (rows.length > 0) {
+    return rows[0].id;
+  }
+  // Guess emoji icon based on common names
+  let icon = '🏷️';
+  let color = '#6B7280';
+  const lowerName = name.toLowerCase();
+  if (lowerName.includes('food') || lowerName.includes('eat')) {
+    icon = '🍔';
+    color = '#EF4444';
+  } else if (lowerName.includes('transport') || lowerName.includes('car')) {
+    icon = '🚗';
+    color = '#3B82F6';
+  } else if (lowerName.includes('utility') || lowerName.includes('bill')) {
+    icon = '💡';
+    color = '#F59E0B';
+  } else if (lowerName.includes('play') || lowerName.includes('game') || lowerName.includes('entertain')) {
+    icon = '🎮';
+    color = '#10B981';
+  } else if (lowerName.includes('salary') || lowerName.includes('income')) {
+    icon = '💰';
+    color = '#10B981';
+  }
+
+  const result = await db.runAsync('INSERT OR IGNORE INTO categories (name, icon, color) VALUES (?, ?, ?);', [name, icon, color]);
+  return result.lastInsertRowId;
 }
-
-// ─────────────────────────────────────────────────────────────
-// LOW-LEVEL HELPERS  (used by the hook — not for direct use)
-// ─────────────────────────────────────────────────────────────
 
 /**
  * Inserts one transaction row.
@@ -135,18 +255,24 @@ export async function insertTransaction(params: {
   amount: number;
   type: 'income' | 'expense';
   category: string;
+  category_id?: number | null;
   description: string;
   raw: string;
   date: string;
 }): Promise<number> {
   const db = getDatabase();
+  let categoryId = params.category_id;
+  if (!categoryId) {
+    categoryId = await resolveCategoryId(params.category);
+  }
   const result = await db.runAsync(
-    `INSERT INTO transactions (amount, type, category, description, raw, date)
-     VALUES (?, ?, ?, ?, ?, ?);`,
+    `INSERT INTO transactions (amount, type, category, category_id, description, raw, date)
+     VALUES (?, ?, ?, ?, ?, ?, ?);`,
     [
       params.amount,
       params.type,
       params.category,
+      categoryId,
       params.description,
       params.raw,
       params.date,
@@ -161,7 +287,7 @@ export async function insertTransaction(params: {
 export async function fetchAllTransactions(): Promise<TransactionRow[]> {
   const db = getDatabase();
   return db.getAllAsync<TransactionRow>(
-    'SELECT * FROM transactions ORDER BY date DESC;'
+    `${SELECT_TRANSACTIONS_JOIN} ORDER BY t.date DESC;`
   );
 }
 
@@ -171,7 +297,7 @@ export async function fetchAllTransactions(): Promise<TransactionRow[]> {
 export async function fetchTransactionById(id: number): Promise<TransactionRow | null> {
   const db = getDatabase();
   const rows = await db.getAllAsync<TransactionRow>(
-    'SELECT * FROM transactions WHERE id = ? LIMIT 1;',
+    `${SELECT_TRANSACTIONS_JOIN} WHERE t.id = ? LIMIT 1;`,
     [id]
   );
   return rows[0] || null;
@@ -182,12 +308,23 @@ export async function fetchTransactionById(id: number): Promise<TransactionRow |
  */
 export async function updateTransaction(
   id: number,
-  data: Partial<Pick<TransactionRow, 'amount' | 'type' | 'category' | 'description' | 'raw'>>
+  data: Partial<Pick<TransactionRow, 'amount' | 'type' | 'category' | 'category_id' | 'description' | 'raw'>>
 ): Promise<void> {
   const db = getDatabase();
   const fields: string[] = [];
   const values: any[] = [];
-  for (const [k, v] of Object.entries(data)) {
+  
+  let categoryId = data.category_id;
+  if (data.category !== undefined && categoryId === undefined) {
+    categoryId = await resolveCategoryId(data.category);
+  }
+
+  const updatedData = { ...data };
+  if (categoryId !== undefined) {
+    updatedData.category_id = categoryId;
+  }
+
+  for (const [k, v] of Object.entries(updatedData)) {
     if (v !== undefined) {
       fields.push(`${k} = ?`);
       values.push(v);
@@ -210,7 +347,7 @@ export async function fetchRecentTransactions(
 ): Promise<TransactionRow[]> {
   const db = getDatabase();
   return db.getAllAsync<TransactionRow>(
-    'SELECT * FROM transactions ORDER BY date DESC LIMIT ?;',
+    `${SELECT_TRANSACTIONS_JOIN} ORDER BY t.date DESC LIMIT ?;`,
     [limit]
   );
 }
@@ -245,10 +382,6 @@ export interface InboxEntityRow {
 /**
  * Fetches unique entities (descriptions) with their most recent transaction
  * and their net balance.
- *
- * The correlated subquery ensures `latestTransactionRaw` always comes from
- * the row whose date matches MAX(date) — avoiding SQLite's undefined-behaviour
- * when selecting non-aggregated columns in a GROUP BY query.
  */
 export async function fetchInboxEntities(): Promise<InboxEntityRow[]> {
   const db = getDatabase();
@@ -277,9 +410,9 @@ export async function fetchInboxEntities(): Promise<InboxEntityRow[]> {
 export async function fetchUncategorizedTransactions(): Promise<TransactionRow[]> {
   const db = getDatabase();
   return db.getAllAsync<TransactionRow>(
-    `SELECT * FROM transactions
-     WHERE description = '' OR description IS NULL
-     ORDER BY date DESC;`
+    `${SELECT_TRANSACTIONS_JOIN}
+     WHERE t.description = '' OR t.description IS NULL
+     ORDER BY t.date DESC;`
   );
 }
 
@@ -289,7 +422,7 @@ export async function fetchUncategorizedTransactions(): Promise<TransactionRow[]
 export async function fetchTransactionsByEntity(entityName: string): Promise<TransactionRow[]> {
   const db = getDatabase();
   return db.getAllAsync<TransactionRow>(
-    'SELECT * FROM transactions WHERE description = ? ORDER BY date DESC;',
+    `${SELECT_TRANSACTIONS_JOIN} WHERE t.description = ? ORDER BY t.date DESC;`,
     [entityName]
   );
 }
@@ -324,7 +457,7 @@ export async function fetchSummaryStats(
 
   const dateFilter =
     fromDate && toDate
-      ? `AND date >= '${fromDate}' AND date <= '${toDate}'`
+      ? `AND t.date >= '${fromDate}' AND t.date <= '${toDate}'`
       : '';
 
   // Totals
@@ -334,21 +467,22 @@ export async function fetchSummaryStats(
     transactionCount: number;
   }>(`
     SELECT
-      SUM(CASE WHEN type = 'income'  THEN amount ELSE 0 END) AS totalIncome,
-      SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) AS totalExpenses,
+      SUM(CASE WHEN t.type = 'income'  THEN t.amount ELSE 0 END) AS totalIncome,
+      SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END) AS totalExpenses,
       COUNT(*) AS transactionCount
-    FROM transactions
+    FROM transactions t
     WHERE 1=1 ${dateFilter}
   `);
 
   // Per-category breakdown (expenses only)
   const categoryBreakdown = await db.getAllAsync<CategoryStat>(`
     SELECT
-      category,
-      SUM(amount) AS total,
+      COALESCE(c.name, t.category) AS category,
+      SUM(t.amount) AS total,
       COUNT(*)    AS count
-    FROM transactions
-    WHERE type = 'expense' ${dateFilter}
+    FROM transactions t
+    LEFT JOIN categories c ON t.category_id = c.id
+    WHERE t.type = 'expense' ${dateFilter}
     GROUP BY category
     ORDER BY total DESC
   `);
@@ -380,11 +514,10 @@ export async function fetchNetBalance(): Promise<number> {
  */
 export async function fetchTodayTransactions(): Promise<TransactionRow[]> {
   const db = getDatabase();
-  // SQLite date() uses UTC; we use a JS-built midnight string for local compat
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   return db.getAllAsync<TransactionRow>(
-    `SELECT * FROM transactions WHERE date >= ? ORDER BY date DESC;`,
+    `${SELECT_TRANSACTIONS_JOIN} WHERE t.date >= ? ORDER BY t.date DESC;`,
     [todayStart.toISOString()]
   );
 }
@@ -439,7 +572,79 @@ export async function fetchTransactionsPaginated(
 ): Promise<TransactionRow[]> {
   const db = getDatabase();
   return db.getAllAsync<TransactionRow>(
-    `SELECT * FROM transactions ORDER BY date DESC LIMIT ? OFFSET ?;`,
+    `${SELECT_TRANSACTIONS_JOIN} ORDER BY t.date DESC LIMIT ? OFFSET ?;`,
     [limit, offset]
   );
+}
+
+// ─────────────────────────────────────────────────────────────
+// CATEGORY CRUD REPOSITORY
+// ─────────────────────────────────────────────────────────────
+
+export async function createCategory(name: string, icon?: string | null, color?: string | null): Promise<number> {
+  const db = getDatabase();
+  const result = await db.runAsync(
+    'INSERT INTO categories (name, icon, color) VALUES (?, ?, ?);',
+    [name, icon || null, color || null]
+  );
+  return result.lastInsertRowId;
+}
+
+export async function fetchAllCategories(): Promise<CategoryRow[]> {
+  const db = getDatabase();
+  return db.getAllAsync<CategoryRow>('SELECT * FROM categories ORDER BY name ASC;');
+}
+
+export async function updateCategory(
+  id: number,
+  name: string,
+  icon?: string | null,
+  color?: string | null
+): Promise<void> {
+  const db = getDatabase();
+  await db.runAsync(
+    'UPDATE categories SET name = ?, icon = ?, color = ? WHERE id = ?;',
+    [name, icon || null, color || null, id]
+  );
+}
+
+export async function deleteCategory(id: number): Promise<void> {
+  const db = getDatabase();
+  await db.withTransactionAsync(async () => {
+    // Dissociate transactions of this category
+    await db.runAsync('UPDATE transactions SET category_id = NULL WHERE category_id = ?;', [id]);
+    await db.runAsync('DELETE FROM categories WHERE id = ?;', [id]);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// CATEGORY AGGREGATIONS REPOSITORY
+// ─────────────────────────────────────────────────────────────
+
+export interface CategoryTotal {
+  categoryId: number;
+  categoryName: string;
+  categoryIcon: string | null;
+  categoryColor: string | null;
+  totalIncome: number;
+  totalExpense: number;
+  netBalance: number;
+}
+
+export async function fetchAggregatedTotalsByCategory(): Promise<CategoryTotal[]> {
+  const db = getDatabase();
+  return db.getAllAsync<CategoryTotal>(`
+    SELECT 
+      c.id AS categoryId,
+      c.name AS categoryName,
+      c.icon AS categoryIcon,
+      c.color AS categoryColor,
+      SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END) AS totalIncome,
+      SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END) AS totalExpense,
+      SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE -t.amount END) AS netBalance
+    FROM categories c
+    LEFT JOIN transactions t ON t.category_id = c.id
+    GROUP BY c.id
+    ORDER BY totalExpense DESC, categoryName ASC;
+  `);
 }
