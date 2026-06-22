@@ -34,12 +34,26 @@
         <category android:name="android.intent.category.DEFAULT"/>
       </intent-filter>
     </activity>
+    <activity android:name=".widget.CategoryWidgetConfigureActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/>
+      </intent-filter>
+    </activity>
+
     <receiver android:name=".widget.QuickAddWidget" android:exported="false" android:label="Quick Add Expense">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
         <action android:name="com.sammydev.budgettool.WIDGET_CLICK"/>
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widgetprovider_quickaddwidget"/>
+    </receiver>
+    
+    <receiver android:name=".widget.CategoryWidget" android:exported="false" android:label="Category Summary">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+        <action android:name="com.sammydev.budgettool.WIDGET_CLICK"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widgetprovider_categorywidget"/>
     </receiver>
   </application>
 </manifest>

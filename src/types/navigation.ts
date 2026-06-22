@@ -8,12 +8,16 @@ export type RootStackParamList = {
   QuickAdd: { type?: 'income' | 'expense' } | undefined;
   EntityChat: { entityName: string };
   /** Full chronological transaction list */
-  AllTransactions: undefined;
+  AllTransactions: { filter?: string } | undefined;
   EditTransaction: { transactionId: number };
+  CategoryManager: undefined;
+  WidgetConfig: { widgetId: number };
 };
 
 export type RootNavigationProp = NativeStackNavigationProp<RootStackParamList>;
+export type AllTransactionsRouteProp = RouteProp<RootStackParamList, 'AllTransactions'>;
 export type EntityChatRouteProp   = RouteProp<RootStackParamList, 'EntityChat'>;
 export type DashboardRouteProp    = RouteProp<RootStackParamList, 'Dashboard'>;
 export type QuickAddRouteProp     = RouteProp<RootStackParamList, 'QuickAdd'>;
 export type EditTransactionRouteProp = RouteProp<RootStackParamList, 'EditTransaction'>;
+export type WidgetConfigRouteProp    = RouteProp<RootStackParamList, 'WidgetConfig'>;

@@ -19,6 +19,7 @@ import {
   Alert,
   DeviceEventEmitter,
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { EntityChatRouteProp, RootNavigationProp } from '../types/navigation';
 import { fetchTransactionsByEntity, TransactionRow } from '../db';
@@ -203,7 +204,7 @@ function SwipeableMessage({
           { opacity: deleteOpacity },
         ]}
       >
-        <Text style={bubbleStyles.deleteIcon}>🗑</Text>
+        <Feather name="trash-2" size={22} color={Colors.expenseDark} />
       </Animated.View>
 
       <Animated.View style={{ transform: [{ translateX }] }} {...pan.panHandlers}>
@@ -216,7 +217,7 @@ function SwipeableMessage({
           >
             {/* Category tag */}
             <View style={[bubbleStyles.catTag, { backgroundColor: catColor + '25' }]}>
-              <Text style={bubbleStyles.catTagIcon}>{CATEGORY_ICONS[item.category] ?? '📌'}</Text>
+              <Feather name={(CATEGORY_ICONS[item.category] as any) || 'tag'} size={11} color={catColor} />
               <Text style={[bubbleStyles.catTagLabel, { color: catColor }]}>{item.category}</Text>
             </View>
 
@@ -256,7 +257,6 @@ const bubbleStyles = StyleSheet.create({
   },
   deleteLeft:  { left: 0 },
   deleteRight: { right: 0 },
-  deleteIcon:  { fontSize: 22 },
 
   bubble: {
     maxWidth: '80%',
@@ -287,7 +287,6 @@ const bubbleStyles = StyleSheet.create({
     paddingVertical: 3,
     gap: 4,
   },
-  catTagIcon:  { fontSize: 11 },
   catTagLabel: { ...Typography.xs, fontWeight: '700', letterSpacing: 0.4 },
 
   rawText: {
@@ -408,7 +407,7 @@ export default function EntityChatScreen() {
       >
         {transactions.length === 0 ? (
           <View style={styles.emptyBox}>
-            <Text style={styles.emptyIcon}>💬</Text>
+            <Feather name="message-square" size={48} color={Colors.borderMid} style={{ marginBottom: 8 }} />
             <Text style={styles.emptyTitle}>
               {entityName ? `Start tracking with ${entityName}` : 'Unnamed Entries'}
             </Text>
@@ -490,7 +489,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 32,
   },
-  emptyIcon:    { fontSize: 48, marginBottom: 8 },
   emptyTitle:   { ...Typography.lg, fontWeight: '700', color: Colors.textSub, textAlign: 'center' },
   emptyHint:    { ...Typography.base, color: Colors.textMuted, textAlign: 'center', lineHeight: 24 },
   emptyExample: { color: Colors.accent, fontWeight: '700' },

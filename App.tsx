@@ -29,6 +29,8 @@ import EntityChatScreen     from './src/screens/EntityChatScreen';
 import DashboardScreen      from './src/screens/DashboardScreen';
 import AllTransactionsScreen from './src/screens/AllTransactionsScreen';
 import EditTransactionScreen from './src/screens/EditTransactionScreen';
+import CategoryManagerScreen from './src/screens/CategoryManagerScreen';
+import WidgetConfigScreen    from './src/screens/WidgetConfigScreen';
 import { Colors, Radius, Typography } from './src/theme';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -46,6 +48,7 @@ const linking = {
       QuickAdd:        { path: 'add' },
       Dashboard:       'dashboard',
       AllTransactions: 'history',
+      WidgetConfig:    'widget-config',
     },
   },
 };
@@ -173,6 +176,14 @@ export default function App() {
                   <Text style={styles.headerBtnText}>🧾</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
+                  onPress={() => navigation.navigate('CategoryManager')}
+                  style={styles.headerBtn}
+                  accessibilityLabel="Manage categories"
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.headerBtnText}>🏷️</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
                   onPress={() => navigation.navigate('Dashboard')}
                   style={styles.headerBtn}
                   accessibilityLabel="Open dashboard"
@@ -224,6 +235,28 @@ export default function App() {
         <Stack.Screen
           name="EditTransaction"
           component={EditTransactionScreen}
+          options={{
+            presentation: 'modal',
+            headerShown: false,
+            animation: 'slide_from_bottom',
+          }}
+        />
+
+        {/* ── Category Manager ───────────────────────────── */}
+        <Stack.Screen
+          name="CategoryManager"
+          component={CategoryManagerScreen}
+          options={{
+            title: 'Manage Categories',
+            headerStyle: { backgroundColor: Colors.surface },
+            headerTintColor: Colors.text,
+          }}
+        />
+
+        {/* ── Widget Configuration ───────────────────────── */}
+        <Stack.Screen
+          name="WidgetConfig"
+          component={WidgetConfigScreen}
           options={{
             presentation: 'modal',
             headerShown: false,

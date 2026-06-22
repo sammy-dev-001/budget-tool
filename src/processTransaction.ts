@@ -157,6 +157,14 @@ function extractAmount(input: string): number {
 // 5. SMART CATEGORIZATION
 // ----------------------------------------------------------------
 function detectCategory(input: string): string {
+  // 1. Hashtag support
+  const hashMatch = input.match(/#(\w+)/);
+  if (hashMatch) {
+    const word = hashMatch[1];
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  }
+
+  // 2. Keyword matching
   const lower = input.toLowerCase();
   for (const [category, keywords] of Object.entries(CATEGORY_MAP)) {
     for (const keyword of keywords) {
@@ -177,6 +185,9 @@ function detectCategory(input: string): string {
 // ----------------------------------------------------------------
 function cleanDescription(input: string): string {
   let desc = input;
+
+  // Remove hashtags
+  desc = desc.replace(/#\w+/g, '');
 
   // Remove currency + math expressions
   desc = desc.replace(/[₦$£€Nn]\s*\d+(?:[.,]\d{1,2})?(?:\s*[+\-]\s*[₦Nn\$]?\d+(?:\.\d+)?)*/gi, '');

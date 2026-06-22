@@ -17,15 +17,18 @@ import {
   Dimensions,
   DeviceEventEmitter,
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import {
   fetchSummaryStats,
   fetchDailySpending,
   fetchTodayTransactions,
+  fetchAggregatedTotalsByCategory,
   SummaryStats,
   CategoryStat,
   DailySpend,
   TransactionRow,
+  CategoryTotal,
 } from '../db';
 import { EVENTS } from '../events';
 import {
@@ -33,6 +36,7 @@ import {
   CATEGORY_ICONS, categoryColor, formatNGN,
 } from '../theme';
 import { RootNavigationProp } from '../types/navigation';
+import { CategoryPickerModal } from '../components/CategoryPickerModal';
 
 const SCREEN_W = Dimensions.get('window').width;
 type Period = 'today' | 'week' | 'month' | 'all';
@@ -183,11 +187,11 @@ const sparkStyles = StyleSheet.create({
 function StatTile({
   label, amount, color, dimColor, icon,
 }: {
-  label: string; amount: number; color: string; dimColor: string; icon: string;
+  label: string; amount: number; color: string; dimColor: string; icon: React.ReactNode;
 }) {
   return (
     <View style={[tileStyles.tile, { backgroundColor: dimColor, borderColor: color + '50' }]}>
-      <Text style={tileStyles.icon}>{icon}</Text>
+      <View style={tileStyles.iconContainer}>{icon}</View>
       <Text style={[tileStyles.label, { color: Colors.textMuted }]}>{label}</Text>
       <Counter value={formatNGN(amount, true)} style={[tileStyles.amount, { color }]} />
     </View>
@@ -202,7 +206,7 @@ const tileStyles = StyleSheet.create({
     borderWidth: 1,
     gap: 4,
   },
-  icon:   { fontSize: 20, marginBottom: 4 },
+  iconContainer: { marginBottom: 4 },
   label:  { ...Typography.xs, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5 },
   amount: { ...Typography.lg, fontWeight: '800', letterSpacing: -0.5 },
 });
@@ -230,7 +234,7 @@ function CategoryBar({
   return (
     <View style={catStyles.row}>
       <View style={catStyles.labelRow}>
-        <Text style={catStyles.icon}>{CATEGORY_ICONS[stat.category] ?? '📌'}</Text>
+        <Feather name={(CATEGORY_ICONS[stat.category] as any) || 'tag'} size={15} color={Colors.textSub} />
         <Text style={catStyles.name} numberOfLines={1}>{stat.category}</Text>
         <Text style={catStyles.count}>{stat.count}×</Text>
         <Text style={[catStyles.amount, { color: col }]}>{formatNGN(stat.total, true)}</Text>
@@ -245,7 +249,6 @@ function CategoryBar({
 const catStyles = StyleSheet.create({
   row:      { gap: 6 },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  icon:     { fontSize: 15 },
   name:     { flex: 1, ...Typography.sm, fontWeight: '600', color: Colors.text },
   count:    { ...Typography.xs, color: Colors.textMuted, fontWeight: '600', marginRight: 2 },
   amount:   { ...Typography.sm, fontWeight: '800' },
@@ -279,6 +282,151 @@ const todayStyles = StyleSheet.create({
 });
 
 // ─────────────────────────────────────────────────────────────
+// SUB: Category Comparison Chart
+// ─────────────────────────────────────────────────────────────
+
+function CategoryComparisonChart({
+  categoryData,
+}: {
+  categoryData: CategoryTotal | undefined;
+}) {
+  const incAnim = useRef(new Animated.Value(0)).current;
+  const expAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!categoryData) {
+      incAnim.setValue(0);
+      expAnim.setValue(0);
+      return;
+    }
+
+    const max = Math.max(categoryData.totalIncome, categoryData.totalExpense, 1);
+    const incPct = categoryData.totalIncome / max;
+    const expPct = categoryData.totalExpense / max;
+
+    Animated.parallel([
+      Animated.timing(incAnim, { toValue: incPct, duration: 600, useNativeDriver: false }),
+      Animated.timing(expAnim, { toValue: expPct, duration: 600, useNativeDriver: false }),
+    ]).start();
+  }, [categoryData]);
+
+  if (!categoryData || (categoryData.totalIncome === 0 && categoryData.totalExpense === 0)) {
+    return (
+      <View style={compStyles.emptyContainer}>
+        <Feather name="inbox" size={32} color={Colors.textMuted} style={{ marginBottom: 4 }} />
+        <Text style={compStyles.emptyText}>No income or expense entries logged under this category yet.</Text>
+      </View>
+    );
+  }
+
+  const incHeight = incAnim.interpolate({ inputRange: [0, 1], outputRange: ['5%', '100%'] });
+  const expHeight = expAnim.interpolate({ inputRange: [0, 1], outputRange: ['5%', '100%'] });
+
+  return (
+    <View style={compStyles.container}>
+      <View style={compStyles.chartArea}>
+        <View style={compStyles.barColumn}>
+          <View style={compStyles.barTrack}>
+            <Animated.View style={[compStyles.barFill, { height: incHeight, backgroundColor: Colors.income }]} />
+          </View>
+          <Text style={compStyles.barLabel}>Income</Text>
+          <Text style={[compStyles.barValue, { color: Colors.income }]}>
+            {formatNGN(categoryData.totalIncome, true)}
+          </Text>
+        </View>
+
+        <View style={compStyles.barColumn}>
+          <View style={compStyles.barTrack}>
+            <Animated.View style={[compStyles.barFill, { height: expHeight, backgroundColor: Colors.expense }]} />
+          </View>
+          <Text style={compStyles.barLabel}>Expense</Text>
+          <Text style={[compStyles.barValue, { color: Colors.expense }]}>
+            {formatNGN(categoryData.totalExpense, true)}
+          </Text>
+        </View>
+      </View>
+      
+      <View style={compStyles.summaryRow}>
+        <Text style={compStyles.summaryLabel}>Net Balance:</Text>
+        <Text style={[compStyles.summaryValue, { color: categoryData.netBalance >= 0 ? Colors.income : Colors.expense }]}>
+          {categoryData.netBalance >= 0 ? '+' : '−'}{formatNGN(Math.abs(categoryData.netBalance), true)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const compStyles = StyleSheet.create({
+  emptyContainer: {
+    paddingVertical: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  emptyText: {
+    ...Typography.sm,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    paddingHorizontal: 20,
+  },
+  container: {
+    marginTop: 10,
+  },
+  chartArea: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'flex-end',
+    height: 160,
+    marginBottom: 20,
+    paddingHorizontal: 20,
+  },
+  barColumn: {
+    alignItems: 'center',
+    flex: 1,
+    gap: 6,
+  },
+  barTrack: {
+    width: 40,
+    height: 120,
+    backgroundColor: Colors.border,
+    borderRadius: Radius.md,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  barFill: {
+    width: '100%',
+    borderRadius: Radius.md,
+  },
+  barLabel: {
+    ...Typography.xs,
+    color: Colors.textMuted,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  barValue: {
+    ...Typography.sm,
+    fontWeight: '800',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: 10,
+  },
+  summaryLabel: {
+    ...Typography.sm,
+    color: Colors.textSub,
+    fontWeight: '600',
+  },
+  summaryValue: {
+    ...Typography.sm,
+    fontWeight: '800',
+  },
+});
+
+// ─────────────────────────────────────────────────────────────
 // MAIN COMPONENT
 // ─────────────────────────────────────────────────────────────
 
@@ -299,6 +447,10 @@ export default function DashboardScreen() {
   const [loading,    setLoading]    = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
+  const [categoryTotals, setCategoryTotals] = useState<CategoryTotal[]>([]);
+  const [selectedCategoryName, setSelectedCategoryName] = useState<string | null>(null);
+  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
+
   // Hero pulse for positive balance
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
@@ -315,14 +467,21 @@ export default function DashboardScreen() {
   const loadAll = useCallback(async (p: Period) => {
     const { from, to } = getPeriodDates(p);
     try {
-      const [s, spark, today] = await Promise.all([
+      const [s, spark, today, catAgg] = await Promise.all([
         fetchSummaryStats(from, to),
         fetchDailySpending(7),
         fetchTodayTransactions(),
+        fetchAggregatedTotalsByCategory(),
       ]);
       setStats(s);
       setSparkData(spark);
       setTodayTxns(today);
+      setCategoryTotals(catAgg);
+      
+      if (!selectedCategoryName && catAgg.length > 0) {
+        setSelectedCategoryName(catAgg[0].categoryName);
+      }
+      
       startPulse(s.netBalance >= 0);
     } catch (err) {
       console.error('[Dashboard] load error:', err);
@@ -330,7 +489,7 @@ export default function DashboardScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [selectedCategoryName]);
 
   useEffect(() => {
     // Initial load
@@ -415,14 +574,14 @@ export default function DashboardScreen() {
                 amount={stats?.totalIncome ?? 0}
                 color={Colors.income}
                 dimColor={Colors.incomeDim}
-                icon="↑"
+                icon={<Feather name="trending-up" size={20} color={Colors.income} />}
               />
               <StatTile
                 label="Expenses"
                 amount={stats?.totalExpenses ?? 0}
                 color={Colors.expense}
                 dimColor={Colors.expenseDim}
-                icon="↓"
+                icon={<Feather name="trending-down" size={20} color={Colors.expense} />}
               />
             </View>
 
@@ -437,6 +596,25 @@ export default function DashboardScreen() {
               ) : (
                 <Text style={styles.emptyHint}>No data yet</Text>
               )}
+            </View>
+
+            {/* ── Category Breakdown (Comparison) ───────── */}
+            <View style={styles.section}>
+              <View style={styles.sectionRow}>
+                <Text style={styles.sectionTitle}>Category Breakdown</Text>
+                <TouchableOpacity
+                  style={styles.categoryTrigger}
+                  onPress={() => setShowCategoryPicker(true)}
+                >
+                  <Text style={styles.categoryTriggerText}>
+                    {selectedCategoryName || 'Select...'}
+                  </Text>
+                  <Feather name="chevron-down" size={16} color={Colors.textSub} />
+                </TouchableOpacity>
+              </View>
+              <CategoryComparisonChart 
+                categoryData={categoryTotals.find(c => c.categoryName === selectedCategoryName)} 
+              />
             </View>
 
             {/* ── Today's transactions ──────────────────── */}
@@ -475,7 +653,7 @@ export default function DashboardScreen() {
                 {stats!.categoryBreakdown.length > 0 && (
                   <View style={styles.topSpend}>
                     <Text style={styles.topSpendText}>
-                      🏆 Most spent on{' '}
+                      <Feather name="award" size={14} color={Colors.warning} /> Most spent on{' '}
                       <Text style={{ color: categoryColor(stats!.categoryBreakdown[0].category), fontWeight: '700' }}>
                         {stats!.categoryBreakdown[0].category}
                       </Text>
@@ -486,13 +664,20 @@ export default function DashboardScreen() {
               </View>
             ) : (
               <View style={styles.emptySection}>
-                <Text style={styles.emptyIcon}>📊</Text>
+                <Feather name="pie-chart" size={48} color={Colors.borderMid} style={{ marginBottom: 8 }} />
                 <Text style={styles.emptyText}>No expense data for this period</Text>
               </View>
             )}
           </>
         )}
       </ScrollView>
+      
+      <CategoryPickerModal
+        visible={showCategoryPicker}
+        onClose={() => setShowCategoryPicker(false)}
+        selectedCategoryName={selectedCategoryName}
+        onSelectCategory={setSelectedCategoryName}
+      />
     </SafeAreaView>
   );
 }
@@ -603,6 +788,26 @@ const styles = StyleSheet.create({
     ...Typography.xs,
     color: Colors.accent,
     fontWeight: '700',
+  },
+  categoryTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface2,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    gap: 6,
+  },
+  categoryTriggerText: {
+    ...Typography.sm,
+    color: Colors.text,
+    fontWeight: '600',
+  },
+  categoryTriggerIcon: {
+    fontSize: 10,
+    color: Colors.textMuted,
   },
 
   // ── Top spend ─────────────────────────────────────────────

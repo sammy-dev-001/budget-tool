@@ -16,6 +16,7 @@ import {
   Animated,
   DeviceEventEmitter,
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { RootNavigationProp } from '../types/navigation';
 import {
@@ -127,9 +128,11 @@ function EntityRow({
 
         {/* Avatar */}
         <View style={[styles.avatar, { backgroundColor: color }]}>
-          <Text style={styles.avatarText}>
-            {item.isUncategorized ? '📌' : getInitials(item.entityName)}
-          </Text>
+          {item.isUncategorized ? (
+            <Feather name="tag" size={20} color="#fff" />
+          ) : (
+            <Text style={styles.avatarText}>{getInitials(item.entityName)}</Text>
+          )}
         </View>
 
         {/* Middle */}
@@ -284,7 +287,7 @@ export default function InboxScreen() {
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>💸</Text>
+            <Feather name="inbox" size={52} color={Colors.borderMid} style={{ marginBottom: 8 }} />
             <Text style={styles.emptyTitle}>No transactions yet</Text>
             <Text style={styles.emptyHint}>
               Tap the + button below, or press one of the widget actions on your home screen.
@@ -302,7 +305,7 @@ export default function InboxScreen() {
           accessibilityRole="button"
           accessibilityLabel="Add new transaction"
         >
-          <Text style={styles.fabIcon}>+</Text>
+          <Feather name="plus" size={30} color="#fff" />
         </TouchableOpacity>
       </Animated.View>
     </SafeAreaView>
@@ -421,10 +424,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 32,
   },
-  emptyIcon: {
-    fontSize: 52,
-    marginBottom: 8,
-  },
   emptyTitle: {
     ...Typography.lg,
     fontWeight: '700',
@@ -451,12 +450,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     ...Shadows.accent,
-  },
-  fabIcon: {
-    fontSize: 34,
-    color: '#fff',
-    fontWeight: '300',
-    lineHeight: 36,
-    marginTop: -2,
   },
 });

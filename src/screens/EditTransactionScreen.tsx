@@ -11,12 +11,14 @@ import {
   ActivityIndicator,
   Alert
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList, EditTransactionRouteProp } from '../types/navigation';
 import { fetchTransactionById, TransactionRow } from '../db';
 import { useTransactionActions } from '../hooks/useTransactionActions';
 import { Colors, Typography, Radius } from '../theme';
+import { CategoryPickerModal } from '../components/CategoryPickerModal';
 
 export default function EditTransactionScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -30,6 +32,7 @@ export default function EditTransactionScreen() {
   const [type, setType] = useState<'income' | 'expense'>('expense');
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
+  const [showPickerModal, setShowPickerModal] = useState(false);
 
   useEffect(() => {
     fetchTransactionById(transactionId).then((tx) => {
@@ -81,7 +84,7 @@ export default function EditTransactionScreen() {
         <View style={styles.header}>
           <Text style={styles.title}>Edit Transaction</Text>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.closeBtn}>
-            <Text style={styles.closeText}>✕</Text>
+            <Feather name="x" size={24} color={Colors.textSub} />
           </TouchableOpacity>
         </View>
 
@@ -110,11 +113,17 @@ export default function EditTransactionScreen() {
           />
 
           <Text style={styles.label}>Category</Text>
-          <TextInput
-            style={styles.input}
-            value={category}
-            onChangeText={setCategory}
-          />
+          <TouchableOpacity
+            style={styles.pickerTrigger}
+            onPress={() => setShowPickerModal(true)}
+            accessibilityLabel="Select Category"
+            accessibilityRole="combobox"
+          >
+            <Text style={styles.pickerTriggerText}>
+              {category || 'Select Category'}
+            </Text>
+            <Feather name="chevron-down" size={16} color={Colors.textSub} />
+          </TouchableOpacity>
 
           <Text style={styles.label}>Description</Text>
           <TextInput
@@ -127,6 +136,14 @@ export default function EditTransactionScreen() {
             <Text style={styles.saveBtnText}>Save Changes</Text>
           </TouchableOpacity>
         </View>
+
+        <CategoryPickerModal
+          visible={showPickerModal}
+          onClose={() => setShowPickerModal(false)}
+          selectedCategoryName={category}
+          onSelectCategory={setCategory}
+          onManageCategories={() => navigation.navigate('CategoryManager')}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -152,10 +169,6 @@ const styles = StyleSheet.create({
   },
   closeBtn: {
     padding: 4,
-  },
-  closeText: {
-    color: Colors.textSub,
-    fontSize: 20,
   },
   form: {
     padding: 20,
@@ -191,6 +204,20 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  pickerTrigger: {
+    backgroundColor: Colors.surface,
+    padding: 14,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pickerTriggerText: {
+    ...Typography.base,
+    color: Colors.text,
   },
   saveBtn: {
     backgroundColor: Colors.accent,

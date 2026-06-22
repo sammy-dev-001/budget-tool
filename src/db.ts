@@ -103,6 +103,13 @@ const CREATE_TABLE_SQL = `
   );
 `.trim();
 
+const CREATE_WIDGET_CONFIG_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS widget_config (
+    widget_id     INTEGER PRIMARY KEY,
+    category_name TEXT NOT NULL
+  );
+`.trim();
+
 // Optional: index for fast range queries by date
 const CREATE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
@@ -118,6 +125,9 @@ const CREATE_INDEX_SQL = `
 async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
   // Ensure categories table exists
   await db.execAsync(CREATE_CATEGORIES_TABLE_SQL);
+  
+  // Ensure widget config table exists
+  await db.execAsync(CREATE_WIDGET_CONFIG_TABLE_SQL);
 
   // Check if category_id column exists in transactions
   const tableInfo = await db.getAllAsync<{ name: string }>('PRAGMA table_info(transactions);');
@@ -127,12 +137,12 @@ async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
   const existingCount = await db.getAllAsync<{ count: number }>('SELECT COUNT(*) as count FROM categories;');
   if (existingCount[0].count === 0) {
     const defaultCategories = [
-      { name: 'Food', icon: '🍔', color: '#EF4444' },
-      { name: 'Transport', icon: '🚗', color: '#3B82F6' },
-      { name: 'Utilities', icon: '💡', color: '#F59E0B' },
-      { name: 'Entertainment', icon: '🎮', color: '#10B981' },
-      { name: 'Salary', icon: '💰', color: '#10B981' },
-      { name: 'Uncategorized', icon: '🏷️', color: '#6B7280' },
+      { name: 'Food', icon: 'coffee', color: '#EF4444' },
+      { name: 'Transport', icon: 'truck', color: '#3B82F6' },
+      { name: 'Utilities', icon: 'zap', color: '#F59E0B' },
+      { name: 'Entertainment', icon: 'film', color: '#10B981' },
+      { name: 'Salary', icon: 'dollar-sign', color: '#10B981' },
+      { name: 'Uncategorized', icon: 'tag', color: '#6B7280' },
     ];
     for (const cat of defaultCategories) {
       await db.runAsync(
@@ -165,6 +175,20 @@ async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
         );
       }
     });
+  }
+
+  // MIGRATION 3: Convert emojis to Feather icons
+  const emojiMap: Record<string, string> = {
+    '🍔': 'coffee', '🚗': 'truck', '💡': 'zap', '🎮': 'film', '💰': 'dollar-sign',
+    '🏷️': 'tag', '🛍': 'shopping-cart', '🎬': 'film', '💊': 'activity', '📚': 'book'
+  };
+  const allCats = await db.getAllAsync<{ id: number; icon: string }>('SELECT id, icon FROM categories;');
+  for (const cat of allCats) {
+    if (cat.icon && emojiMap[cat.icon]) {
+      await db.runAsync('UPDATE categories SET icon = ? WHERE id = ?;', [emojiMap[cat.icon], cat.id]);
+    } else if (cat.icon && cat.icon.length <= 4) { // likely an emoji
+      await db.runAsync('UPDATE categories SET icon = ? WHERE id = ?;', ['tag', cat.id]);
+    }
   }
 }
 
@@ -647,4 +671,25 @@ export async function fetchAggregatedTotalsByCategory(): Promise<CategoryTotal[]
     GROUP BY c.id
     ORDER BY totalExpense DESC, categoryName ASC;
   `);
+}
+
+// ─────────────────────────────────────────────────────────────
+// WIDGET CONFIGURATION REPOSITORY
+// ─────────────────────────────────────────────────────────────
+
+export async function setWidgetCategory(widgetId: number, categoryName: string): Promise<void> {
+  const db = getDatabase();
+  await db.runAsync(
+    'INSERT OR REPLACE INTO widget_config (widget_id, category_name) VALUES (?, ?);',
+    [widgetId, categoryName]
+  );
+}
+
+export async function getWidgetCategory(widgetId: number): Promise<string | null> {
+  const db = getDatabase();
+  const rows = await db.getAllAsync<{ category_name: string }>(
+    'SELECT category_name FROM widget_config WHERE widget_id = ? LIMIT 1;',
+    [widgetId]
+  );
+  return rows.length > 0 ? rows[0].category_name : null;
 }

@@ -26,10 +26,12 @@ import {
   Animated,
   PanResponder,
   DeviceEventEmitter,
+  ScrollView,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { RootNavigationProp } from '../types/navigation';
-import { fetchTransactionsPaginated, TransactionRow } from '../db';
+import { Feather } from '@expo/vector-icons';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { RootNavigationProp, AllTransactionsRouteProp } from '../types/navigation';
+import { fetchTransactionsPaginated, fetchAllCategories, TransactionRow, CategoryRow } from '../db';
 import { useTransactionActions } from '../hooks/useTransactionActions';
 import { EVENTS } from '../events';
 import { Colors, Typography, Radius, CATEGORY_ICONS, categoryColor, formatNGN } from '../theme';
@@ -38,7 +40,7 @@ import { Colors, Typography, Radius, CATEGORY_ICONS, categoryColor, formatNGN } 
 // TYPES
 // ─────────────────────────────────────────────────────────────
 
-type FilterType = 'all' | 'income' | 'expense';
+type FilterType = 'all' | 'income' | 'expense' | string;
 
 interface DateSection {
   title: string;
@@ -117,7 +119,7 @@ function SwipeableRow({
     <View style={styles.rowOuter}>
       {/* Delete reveal */}
       <Animated.View style={[styles.deleteReveal, { opacity: revealOpacity }]}>
-        <Text style={styles.deleteRevealText}>🗑</Text>
+        <Feather name="trash-2" size={24} color="#fff" />
       </Animated.View>
 
       {/* Swipeable card */}
@@ -129,7 +131,7 @@ function SwipeableRow({
 
             {/* Icon */}
             <View style={[styles.iconBadge, { backgroundColor: catColor + '20' }]}>
-              <Text style={styles.iconText}>{CATEGORY_ICONS[item.category] ?? '📌'}</Text>
+              <Feather name={(CATEGORY_ICONS[item.category] as any) || 'tag'} size={18} color={catColor} />
             </View>
 
             {/* Middle */}
@@ -170,12 +172,14 @@ const PAGE_SIZE = 60;
 
 export default function AllTransactionsScreen() {
   const navigation = useNavigation<RootNavigationProp>();
+  const route = useRoute<AllTransactionsRouteProp>();
   const [rows, setRows]           = useState<TransactionRow[]>([]);
   const [loading, setLoading]     = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore]     = useState(true);
-  const [filter, setFilter]       = useState<FilterType>('all');
+  const [filter, setFilter]       = useState<FilterType>(route.params?.filter || 'all');
+  const [categories, setCategories] = useState<CategoryRow[]>([]);
   const offsetRef = useRef(0);
   const { removeTransaction }     = useTransactionActions();
 
@@ -203,9 +207,12 @@ export default function AllTransactionsScreen() {
   useEffect(() => {
     setLoading(true);
     loadPage(true);
+    
+    fetchAllCategories().then(setCategories);
 
     const sub = DeviceEventEmitter.addListener(EVENTS.DB_UPDATED, () => {
       loadPage(true);
+      fetchAllCategories().then(setCategories);
     });
     return () => sub.remove();
   }, [loadPage]);
@@ -236,7 +243,11 @@ export default function AllTransactionsScreen() {
   }, [removeTransaction]);
 
   // ── Filtered + grouped ───────────────────────────────────
-  const filteredRows = filter === 'all' ? rows : rows.filter((r) => r.type === filter);
+  const filteredRows = rows.filter((r) => {
+    if (filter === 'all') return true;
+    if (filter === 'income' || filter === 'expense') return r.type === filter;
+    return r.category === filter || r.category_name === filter;
+  });
   const sections = groupByDate(filteredRows);
 
   // ── Render helpers ───────────────────────────────────────
@@ -267,19 +278,48 @@ export default function AllTransactionsScreen() {
   return (
     <SafeAreaView style={styles.container}>
       {/* ── Filter strip ──────────────────────────────── */}
-      <View style={styles.filterStrip}>
-        {(['all', 'income', 'expense'] as FilterType[]).map((f) => (
+      <View style={styles.filterStripWrapper}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterStrip}>
           <TouchableOpacity
-            key={f}
-            style={[styles.filterChip, filter === f && getFilterChipActiveStyle(f)]}
-            onPress={() => setFilter(f)}
-            activeOpacity={0.7}
+            style={[styles.filterChip, filter === 'all' && getFilterChipActiveStyle('all')]}
+            onPress={() => setFilter('all')}
           >
-            <Text style={[styles.filterLabel, filter === f && getFilterLabelActiveStyle(f)]}>
-              {f === 'all' ? 'All' : f === 'income' ? '↑ Income' : '↓ Expense'}
+            <Text style={[styles.filterLabel, filter === 'all' && getFilterLabelActiveStyle('all')]}>All</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.filterChip, filter === 'income' && getFilterChipActiveStyle('income')]}
+            onPress={() => setFilter('income')}
+          >
+            <Text style={[styles.filterLabel, filter === 'income' && getFilterLabelActiveStyle('income')]}>
+              <Feather name="trending-up" size={14} /> Income
             </Text>
           </TouchableOpacity>
-        ))}
+          <TouchableOpacity
+            style={[styles.filterChip, filter === 'expense' && getFilterChipActiveStyle('expense')]}
+            onPress={() => setFilter('expense')}
+          >
+            <Text style={[styles.filterLabel, filter === 'expense' && getFilterLabelActiveStyle('expense')]}>
+              <Feather name="trending-down" size={14} /> Expense
+            </Text>
+          </TouchableOpacity>
+          {categories.map((c) => {
+            const isActive = filter === c.name;
+            const activeBg = isActive ? c.color + '25' : Colors.surface;
+            const activeBorder = isActive ? c.color : Colors.border;
+            const activeText = isActive ? c.color : Colors.textSub;
+            return (
+              <TouchableOpacity
+                key={c.id}
+                style={[styles.filterChip, { backgroundColor: activeBg as string, borderColor: activeBorder as string }]}
+                onPress={() => setFilter(c.name)}
+              >
+                <Text style={[styles.filterLabel, { color: activeText as string }]}>
+                  <Feather name={(c.icon as any) || 'tag'} size={14} /> {c.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {loading && rows.length === 0 ? (
@@ -306,7 +346,7 @@ export default function AllTransactionsScreen() {
           }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyIcon}>🧾</Text>
+              <Feather name="file-text" size={48} color={Colors.borderMid} style={{ marginBottom: 8 }} />
               <Text style={styles.emptyTitle}>No transactions yet</Text>
               <Text style={styles.emptyHint}>
                 Use the + button or widget to log your first one
@@ -355,19 +395,22 @@ const styles = StyleSheet.create({
   },
 
   // ── Filter ───────────────────────────────────────────────
+  filterStripWrapper: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
   filterStrip: {
     flexDirection: 'row',
     paddingHorizontal: 16,
     paddingVertical: 10,
     gap: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
   },
   filterChip: {
-    flex: 1,
+    paddingHorizontal: 16,
     paddingVertical: 7,
     borderRadius: Radius.full,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
@@ -415,9 +458,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: Radius.md,
   },
-  deleteRevealText: {
-    fontSize: 22,
-  },
   transactionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -440,9 +480,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
-  },
-  iconText: {
-    fontSize: 18,
   },
   rowMiddle: {
     flex: 1,
@@ -475,10 +512,6 @@ const styles = StyleSheet.create({
     paddingTop: 80,
     alignItems: 'center',
     gap: 10,
-  },
-  emptyIcon: {
-    fontSize: 48,
-    marginBottom: 8,
   },
   emptyTitle: {
     ...Typography.md,

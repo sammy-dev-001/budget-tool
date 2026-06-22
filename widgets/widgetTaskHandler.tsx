@@ -19,6 +19,7 @@ import React from 'react';
 import { Linking } from 'react-native';
 import { WidgetTaskHandlerProps } from 'react-native-android-widget';
 import { QuickAddWidget } from './QuickAddWidget';
+import { CategoryWidget } from './CategoryWidget';
 
 // ─────────────────────────────────────────────────────────────
 // DEEP LINKS
@@ -29,6 +30,7 @@ const URLS = {
   expense:  'budget-tool://add?type=expense',
   income:   'budget-tool://add?type=income',
   history:  'budget-tool://history',
+  config:   'budget-tool://widget-config',
 };
 
 async function openURL(url: string) {
@@ -48,7 +50,7 @@ async function openURL(url: string) {
 // TASK HANDLER
 // ─────────────────────────────────────────────────────────────
 
-import { fetchNetBalance } from '../src/db';
+import { fetchNetBalance, fetchAggregatedTotalsByCategory, getWidgetCategory } from '../src/db';
 import { formatNGN } from '../src/theme';
 
 export async function widgetTaskHandler(
@@ -62,25 +64,47 @@ export async function widgetTaskHandler(
     case 'WIDGET_UPDATE':
     case 'WIDGET_RESIZED': {
       const height = widgetInfo?.height ?? 80;
+      const widgetName = widgetInfo?.widgetName;
 
-      let balance: string | undefined;
-      let balancePositive: boolean | undefined;
+      if (widgetName === 'CategoryWidget') {
+        const widgetId = widgetInfo.widgetId;
+        
+        try {
+          const mappedCategory = await getWidgetCategory(widgetId);
+          const allTotals = await fetchAggregatedTotalsByCategory();
+          const categoryData = allTotals.find(c => c.categoryName === mappedCategory);
+          
+          renderWidget(
+            <CategoryWidget 
+              categoryData={categoryData}
+              categoryName={mappedCategory || undefined}
+            />
+          );
+        } catch (err) {
+          console.error('[widgetTaskHandler] failed to load category widget data:', err);
+          renderWidget(<CategoryWidget />);
+        }
+      } else {
+        // QuickAddWidget
+        let balance: string | undefined;
+        let balancePositive: boolean | undefined;
 
-      try {
-        const net = await fetchNetBalance();
-        balance = formatNGN(net, true);
-        balancePositive = net >= 0;
-      } catch (err) {
-        console.error('[widgetTaskHandler] failed to fetch net balance:', err);
+        try {
+          const net = await fetchNetBalance();
+          balance = formatNGN(net, true);
+          balancePositive = net >= 0;
+        } catch (err) {
+          console.error('[widgetTaskHandler] failed to fetch net balance:', err);
+        }
+
+        renderWidget(
+          <QuickAddWidget
+            height={height}
+            balance={balance}
+            balancePositive={balancePositive}
+          />
+        );
       }
-
-      renderWidget(
-        <QuickAddWidget
-          height={height}
-          balance={balance}
-          balancePositive={balancePositive}
-        />
-      );
       break;
     }
 
@@ -91,6 +115,12 @@ export async function widgetTaskHandler(
         case 'OPEN_EXPENSE':   await openURL(URLS.expense);   break;
         case 'OPEN_INCOME':    await openURL(URLS.income);    break;
         case 'OPEN_HISTORY':   await openURL(URLS.history);   break;
+        case 'OPEN_CONFIG': {
+          const widgetId = widgetInfo?.widgetId;
+          await openURL(`${URLS.config}?widgetId=${widgetId}`);
+          break;
+        }
+        case 'OPEN_DASHBOARD': await openURL('budget-tool://dashboard'); break;
         default:
           if (__DEV__) console.log('[widgetTaskHandler] Unknown clickAction:', clickAction);
       }

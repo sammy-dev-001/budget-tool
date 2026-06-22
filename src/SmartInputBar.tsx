@@ -14,6 +14,7 @@ import {
   Platform,
   KeyboardAvoidingView,
   Pressable,
+  ScrollView,
 } from 'react-native';
 import { processTransaction, ToggleValue, Transaction } from './processTransaction';
 import { useTransactionActions } from './hooks/useTransactionActions';
@@ -21,6 +22,10 @@ import {
   Colors, Typography, Radius, Shadows,
   CATEGORY_ICONS, categoryColor, formatNGN,
 } from './theme';
+import { fetchAllCategories, CategoryRow } from './db';
+import { CategoryPickerModal } from './components/CategoryPickerModal';
+import { useNavigation } from '@react-navigation/native';
+import { RootNavigationProp } from './types/navigation';
 
 // ─────────────────────────────────────────────────────────────
 // TYPES
@@ -270,6 +275,14 @@ export const SmartInputBar = ({
   const [inputText, setInputText] = useState('');
   const [toggle,    setToggle]    = useState<ToggleValue>(initialToggle ?? 'auto');
   const [parsed,    setParsed]    = useState<Transaction | null>(null);
+  const [categories, setCategories] = useState<CategoryRow[]>([]);
+  const [overrideCategory, setOverrideCategory] = useState<string | null>(null);
+  const [showPickerModal, setShowPickerModal] = useState(false);
+  const navigation = useNavigation<RootNavigationProp>();
+
+  useEffect(() => {
+    fetchAllCategories().then(setCategories);
+  }, []);
 
   const inputRef    = useRef<TextInput>(null);
   const successAnim = useRef(new Animated.Value(1)).current;
@@ -299,24 +312,35 @@ export const SmartInputBar = ({
 
   const { saveTransaction, saveStatus } = useTransactionActions();
 
-  const reparse = (text: string, tog: ToggleValue) => {
+  const reparse = (text: string, tog: ToggleValue, overrideCat: string | null) => {
     if (!text.trim()) { setParsed(null); return; }
     const r = processTransaction(text, tog);
     if (forcedDescription) r.description = forcedDescription;
+    if (overrideCat) r.category = overrideCat;
     setParsed(r);
   };
 
   const handleChangeText = useCallback(
     (text: string) => {
       setInputText(text);
-      reparse(text, toggle);
+      let activeOverride = overrideCategory;
+      if (text.length === 0) {
+        setOverrideCategory(null);
+        activeOverride = null;
+      }
+      reparse(text, toggle, activeOverride);
     },
-    [toggle, forcedDescription]
+    [toggle, forcedDescription, overrideCategory]
   );
 
   useEffect(() => {
-    if (inputText.trim()) reparse(inputText, toggle);
-  }, [toggle]);
+    if (inputText.trim()) reparse(inputText, toggle, overrideCategory);
+  }, [toggle, overrideCategory]);
+
+  const handleAddNewCategory = () => {
+    setInputText((prev) => prev + ' #');
+    inputRef.current?.focus();
+  };
 
   const handleSubmit = useCallback(async () => {
     if (!parsed || parsed.amount === 0) return;
@@ -332,6 +356,7 @@ export const SmartInputBar = ({
       setTimeout(() => {
         setInputText('');
         setParsed(null);
+        setOverrideCategory(null);
         inputRef.current?.focus();
       }, 1100);
     } catch {
@@ -410,12 +435,53 @@ export const SmartInputBar = ({
       {/* Hint */}
       {!inputText && (
         <Text style={inputStyles.hint}>
-          Tip: "coffee 500" · "got salary 3000" · "+500 food"
+          Tip: "coffee 500" · "got salary 3000" · "500 #Custom"
         </Text>
+      )}
+
+      {/* Category picker (visible when typing) */}
+      {!!inputText.trim() && parsed && parsed.amount > 0 && (
+        <View style={inputStyles.categoryScrollerWrapper}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={inputStyles.categoryScroller}>
+             <TouchableOpacity style={inputStyles.catChip} onPress={() => setShowPickerModal(true)}>
+               <Text style={inputStyles.catChipIcon}>🔍</Text>
+               <Text style={inputStyles.catChipText}>All</Text>
+             </TouchableOpacity>
+             <TouchableOpacity style={inputStyles.catChip} onPress={handleAddNewCategory}>
+               <Text style={inputStyles.catChipIcon}>➕</Text>
+               <Text style={inputStyles.catChipText}>New</Text>
+             </TouchableOpacity>
+             {categories.map((c) => {
+                const isSelected = overrideCategory ? overrideCategory === c.name : parsed.category === c.name;
+                const catColorStr = c.color || Colors.accent;
+                return (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={[
+                      inputStyles.catChip,
+                      isSelected && { backgroundColor: catColorStr + '30', borderColor: catColorStr }
+                    ]}
+                    onPress={() => setOverrideCategory(c.name)}
+                  >
+                    <Text style={inputStyles.catChipIcon}>{c.icon || '🏷️'}</Text>
+                    <Text style={[inputStyles.catChipText, isSelected && { color: catColorStr, fontWeight: '700' }]}>{c.name}</Text>
+                  </TouchableOpacity>
+                );
+             })}
+          </ScrollView>
+        </View>
       )}
 
       {/* Parsed result card */}
       <ParsedCard parsed={parsed} visible={!!inputText.trim()} />
+
+      <CategoryPickerModal
+        visible={showPickerModal}
+        onClose={() => setShowPickerModal(false)}
+        selectedCategoryName={overrideCategory || parsed?.category || null}
+        onSelectCategory={(name) => setOverrideCategory(name)}
+        onManageCategories={() => navigation.navigate('CategoryManager')}
+      />
     </KeyboardAvoidingView>
   );
 };
@@ -483,6 +549,32 @@ const inputStyles = StyleSheet.create({
     color: Colors.textMuted,
     textAlign: 'center',
     opacity: 0.8,
+  },
+  categoryScrollerWrapper: {
+    marginHorizontal: -4,
+  },
+  categoryScroller: {
+    paddingHorizontal: 4,
+    gap: 8,
+  },
+  catChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.full,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    gap: 6,
+  },
+  catChipIcon: {
+    fontSize: 14,
+  },
+  catChipText: {
+    ...Typography.xs,
+    fontWeight: '600',
+    color: Colors.textSub,
   },
 });
 
