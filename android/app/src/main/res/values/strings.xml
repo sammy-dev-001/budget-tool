@@ -1,0 +1,5 @@
+<resources>
+  <string name="app_name">Budget Tool</string>
+  <string name="expo_splash_screen_resize_mode" translatable="false">contain</string>
+  <string name="widget_quickaddwidget_description" translatable="false">Tap to open the expense input instantly</string>
+</resources>

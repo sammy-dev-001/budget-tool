@@ -1,0 +1,489 @@
+// ============================================================
+// SmartInputBar.tsx
+// Budget Tool — Premium Smart Input Component
+// ============================================================
+
+import React, { useState, useRef, useCallback, useEffect } from 'react';
+import {
+  View,
+  TextInput,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Animated,
+  Platform,
+  KeyboardAvoidingView,
+  Pressable,
+} from 'react-native';
+import { processTransaction, ToggleValue, Transaction } from './processTransaction';
+import { useTransactionActions } from './hooks/useTransactionActions';
+import {
+  Colors, Typography, Radius, Shadows,
+  CATEGORY_ICONS, categoryColor, formatNGN,
+} from './theme';
+
+// ─────────────────────────────────────────────────────────────
+// TYPES
+// ─────────────────────────────────────────────────────────────
+
+interface SmartInputBarProps {
+  onSubmit?:         (transaction: Transaction) => void;
+  placeholder?:      string;
+  forceFocus?:       boolean;
+  onFocusConsumed?:  () => void;
+  forcedDescription?: string;
+  /** Pre-select a toggle value (driven by widget deep link) */
+  initialToggle?:    ToggleValue;
+}
+
+// ─────────────────────────────────────────────────────────────
+// CONSTANTS
+// ─────────────────────────────────────────────────────────────
+
+const TOGGLE_OPTIONS: { label: string; value: ToggleValue }[] = [
+  { label: '↑ Income',  value: 'income'  },
+  { label: '⚡ Auto',   value: 'auto'    },
+  { label: '↓ Expense', value: 'expense' },
+];
+
+// ─────────────────────────────────────────────────────────────
+// SUB: Segmented toggle
+// ─────────────────────────────────────────────────────────────
+
+function SegmentedToggle({
+  value,
+  onChange,
+}: {
+  value: ToggleValue;
+  onChange: (v: ToggleValue) => void;
+}) {
+  const slideAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const idx = TOGGLE_OPTIONS.findIndex((o) => o.value === value);
+    Animated.spring(slideAnim, {
+      toValue: idx,
+      useNativeDriver: false,
+      tension: 180,
+      friction: 18,
+    }).start();
+  }, [value]);
+
+  const slideLeft = slideAnim.interpolate({
+    inputRange:  [0, 1, 2],
+    outputRange: ['0%', '33.33%', '66.66%'],
+  });
+
+  const pillColor = value === 'income' ? Colors.income : value === 'expense' ? Colors.expense : Colors.accent;
+
+  return (
+    <View style={toggleStyles.wrapper}>
+      <Animated.View style={[toggleStyles.pill, { left: slideLeft, backgroundColor: pillColor + '20', borderColor: pillColor + '60' }]} />
+      {TOGGLE_OPTIONS.map((opt) => {
+        const isActive = opt.value === value;
+        const activeColor = opt.value === 'income' ? Colors.income : opt.value === 'expense' ? Colors.expense : Colors.accentLight;
+        return (
+          <TouchableOpacity
+            key={opt.value}
+            style={toggleStyles.option}
+            onPress={() => onChange(opt.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: isActive }}
+            accessibilityLabel={`Set type to ${opt.label}`}
+          >
+            <Text style={[toggleStyles.label, { color: isActive ? activeColor : Colors.textMuted }]}>
+              {opt.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
+const toggleStyles = StyleSheet.create({
+  wrapper: {
+    flexDirection: 'row',
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    padding: 3,
+    position: 'relative',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  pill: {
+    position: 'absolute',
+    top: 3,
+    height: '100%',
+    width: '33.33%',
+    borderRadius: Radius.md - 2,
+    borderWidth: 1,
+  },
+  option: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    zIndex: 1,
+  },
+  label: {
+    ...Typography.sm,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
+});
+
+// ─────────────────────────────────────────────────────────────
+// SUB: Parsed result card
+// ─────────────────────────────────────────────────────────────
+
+function ParsedCard({
+  parsed,
+  visible,
+}: {
+  parsed: Transaction | null;
+  visible: boolean;
+}) {
+  const fade  = useRef(new Animated.Value(0)).current;
+  const slide = useRef(new Animated.Value(8)).current;
+
+  useEffect(() => {
+    if (visible) {
+      Animated.parallel([
+        Animated.timing(fade,  { toValue: 1, duration: 220, useNativeDriver: true }),
+        Animated.spring(slide, { toValue: 0, tension: 200, friction: 20, useNativeDriver: true }),
+      ]).start();
+    } else {
+      Animated.timing(fade, { toValue: 0, duration: 150, useNativeDriver: true }).start();
+    }
+  }, [visible]);
+
+  const isIncome = parsed?.type === 'income';
+  const catColor = parsed ? categoryColor(parsed.category) : Colors.textMuted;
+  const catIcon  = parsed ? (CATEGORY_ICONS[parsed.category] ?? '📌') : '';
+
+  if (!parsed || parsed.amount === 0) return null;
+
+  return (
+    <Animated.View
+      style={[
+        cardStyles.card,
+        isIncome ? cardStyles.incomeCard : cardStyles.expenseCard,
+        { opacity: fade, transform: [{ translateY: slide }] },
+      ]}
+    >
+      {/* Icon + description */}
+      <View style={cardStyles.row}>
+        <Text style={cardStyles.bigIcon}>{catIcon}</Text>
+        <View style={cardStyles.mid}>
+          <Text style={cardStyles.label} numberOfLines={1}>
+            {parsed.description
+              ? `"${parsed.description.charAt(0).toUpperCase() + parsed.description.slice(1)}"`
+              : 'Quick transaction'}
+          </Text>
+          <View style={cardStyles.chipRow}>
+            <Chip
+              label={parsed.type.toUpperCase()}
+              color={isIncome ? Colors.income : Colors.expense}
+            />
+            <Chip label={parsed.category} color={catColor} />
+          </View>
+        </View>
+        <Text style={[cardStyles.amount, { color: isIncome ? Colors.income : Colors.expense }]}>
+          {isIncome ? '+' : '−'}{formatNGN(parsed.amount, true)}
+        </Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+const cardStyles = StyleSheet.create({
+  card: {
+    borderRadius: Radius.md,
+    padding: 12,
+    borderWidth: 1,
+  },
+  incomeCard: {
+    backgroundColor: Colors.incomeDim,
+    borderColor: Colors.incomeMid + '50',
+  },
+  expenseCard: {
+    backgroundColor: Colors.expenseDim,
+    borderColor: Colors.expenseMid + '40',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  bigIcon: {
+    fontSize: 24,
+  },
+  mid: {
+    flex: 1,
+    gap: 5,
+  },
+  label: {
+    ...Typography.sm,
+    fontWeight: '600',
+    color: Colors.text,
+    lineHeight: 18,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  amount: {
+    ...Typography.lg,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+});
+
+function Chip({ label, color }: { label: string; color: string }) {
+  return (
+    <View style={[chipStyles.chip, { borderColor: color + '70', backgroundColor: color + '15' }]}>
+      <Text style={[chipStyles.label, { color }]}>{label}</Text>
+    </View>
+  );
+}
+
+const chipStyles = StyleSheet.create({
+  chip:  { borderRadius: Radius.sm, borderWidth: 1, paddingHorizontal: 7, paddingVertical: 3 },
+  label: { ...Typography.xs, fontWeight: '700', letterSpacing: 0.5 },
+});
+
+// ─────────────────────────────────────────────────────────────
+// MAIN COMPONENT
+// ─────────────────────────────────────────────────────────────
+
+export const SmartInputBar = ({
+  onSubmit,
+  placeholder = 'e.g. "coffee 500" or "got salary 50000"',
+  forceFocus  = false,
+  onFocusConsumed,
+  forcedDescription,
+  initialToggle,
+}: SmartInputBarProps) => {
+  const [inputText, setInputText] = useState('');
+  const [toggle,    setToggle]    = useState<ToggleValue>(initialToggle ?? 'auto');
+  const [parsed,    setParsed]    = useState<Transaction | null>(null);
+
+  const inputRef    = useRef<TextInput>(null);
+  const successAnim = useRef(new Animated.Value(1)).current;
+  const glowAnim    = useRef(new Animated.Value(0)).current;
+
+  // Sync initialToggle if changed externally
+  useEffect(() => {
+    if (initialToggle && initialToggle !== toggle) setToggle(initialToggle);
+  }, [initialToggle]);
+
+  // forceFocus
+  useEffect(() => {
+    if (forceFocus) {
+      const t = setTimeout(() => {
+        inputRef.current?.focus();
+        onFocusConsumed?.();
+      }, 80);
+      return () => clearTimeout(t);
+    }
+  }, [forceFocus, onFocusConsumed]);
+
+  // Glow on focus
+  const handleFocus = () =>
+    Animated.timing(glowAnim, { toValue: 1, duration: 250, useNativeDriver: false }).start();
+  const handleBlur = () =>
+    Animated.timing(glowAnim, { toValue: 0, duration: 200, useNativeDriver: false }).start();
+
+  const { saveTransaction, saveStatus } = useTransactionActions();
+
+  const reparse = (text: string, tog: ToggleValue) => {
+    if (!text.trim()) { setParsed(null); return; }
+    const r = processTransaction(text, tog);
+    if (forcedDescription) r.description = forcedDescription;
+    setParsed(r);
+  };
+
+  const handleChangeText = useCallback(
+    (text: string) => {
+      setInputText(text);
+      reparse(text, toggle);
+    },
+    [toggle, forcedDescription]
+  );
+
+  useEffect(() => {
+    if (inputText.trim()) reparse(inputText, toggle);
+  }, [toggle]);
+
+  const handleSubmit = useCallback(async () => {
+    if (!parsed || parsed.amount === 0) return;
+
+    Animated.sequence([
+      Animated.timing(successAnim, { toValue: 0.94, duration: 80, useNativeDriver: true }),
+      Animated.spring(successAnim, { toValue: 1, tension: 300, friction: 10, useNativeDriver: true }),
+    ]).start();
+
+    try {
+      await saveTransaction(parsed);
+      onSubmit?.(parsed);
+      setTimeout(() => {
+        setInputText('');
+        setParsed(null);
+        inputRef.current?.focus();
+      }, 1100);
+    } catch {
+      // saveStatus === 'error'; input intentionally NOT cleared
+    }
+  }, [parsed, onSubmit, saveTransaction]);
+
+  const canSubmit  = parsed !== null && parsed.amount > 0 && saveStatus !== 'saving';
+  const isIncome   = parsed?.type === 'income';
+  const activeColor = isIncome ? Colors.income : Colors.expense;
+
+  const inputBorderColor = glowAnim.interpolate({
+    inputRange:  [0, 1],
+    outputRange: [Colors.border, canSubmit ? activeColor : Colors.accent],
+  });
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={inputStyles.container}
+    >
+      {/* Toggle */}
+      <SegmentedToggle value={toggle} onChange={setToggle} />
+
+      {/* Input row */}
+      <Animated.View
+        style={[
+          inputStyles.inputRow,
+          { transform: [{ scale: successAnim }], borderColor: inputBorderColor },
+        ]}
+      >
+        <TextInput
+          ref={inputRef}
+          style={[inputStyles.input, { outlineStyle: 'none' } as any]}
+          value={inputText}
+          onChangeText={handleChangeText}
+          onSubmitEditing={handleSubmit}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          placeholder={placeholder}
+          placeholderTextColor={Colors.textMuted}
+          autoFocus
+          autoCorrect={false}
+          autoCapitalize="none"
+          returnKeyType="done"
+          blurOnSubmit={false}
+          accessibilityLabel="Transaction input"
+          accessibilityHint="Type an amount and description, then press Done"
+        />
+
+        {/* Submit button */}
+        <Pressable
+          style={({ pressed }: { pressed: boolean }) => [
+            inputStyles.submitBtn,
+            canSubmit && [
+              inputStyles.submitBtnActive,
+              { backgroundColor: activeColor, borderColor: activeColor, ...Shadows.income },
+            ],
+            saveStatus === 'error' && inputStyles.submitBtnError,
+            pressed && inputStyles.submitBtnPressed,
+          ]}
+          onPress={handleSubmit}
+          disabled={!canSubmit}
+          accessibilityRole="button"
+          accessibilityLabel="Save transaction"
+        >
+          <Text style={[inputStyles.submitIcon, canSubmit && inputStyles.submitIconActive]}>
+            {saveStatus === 'saving' ? '…'
+              : saveStatus === 'saved' ? '✓'
+              : saveStatus === 'error' ? '✕'
+              : '↵'}
+          </Text>
+        </Pressable>
+      </Animated.View>
+
+      {/* Hint */}
+      {!inputText && (
+        <Text style={inputStyles.hint}>
+          Tip: "coffee 500" · "got salary 3000" · "+500 food"
+        </Text>
+      )}
+
+      {/* Parsed result card */}
+      <ParsedCard parsed={parsed} visible={!!inputText.trim()} />
+    </KeyboardAvoidingView>
+  );
+};
+
+// ─────────────────────────────────────────────────────────────
+// STYLES
+// ─────────────────────────────────────────────────────────────
+
+const inputStyles = StyleSheet.create({
+  container: {
+    backgroundColor: Colors.bg,
+    padding: 12,
+    borderRadius: Radius.xl,
+    gap: 10,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1.5,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    gap: 4,
+  },
+  input: {
+    flex: 1,
+    color: Colors.text,
+    ...Typography.md,
+    fontWeight: '500',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  submitBtn: {
+    width: 50,
+    height: 50,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface2,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  submitBtnActive: {
+    // dynamic color applied inline
+  },
+  submitBtnError: {
+    backgroundColor: Colors.expense,
+    borderColor:     Colors.expense,
+  },
+  submitBtnPressed: {
+    opacity: 0.75,
+    transform: [{ scale: 0.94 }],
+  },
+  submitIcon: {
+    ...Typography.lg,
+    color: Colors.textMuted,
+    fontWeight: '700',
+  },
+  submitIconActive: {
+    color: '#fff',
+  },
+  hint: {
+    ...Typography.xs,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    opacity: 0.8,
+  },
+});
+
+export default SmartInputBar;

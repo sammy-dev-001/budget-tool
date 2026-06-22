@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "Budget Tool",
+    "slug": "budget-tool",
+    "version": "1.0.0",
+    "scheme": "budget-tool",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#0f172a"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.sammydev.budgettool",
+      "infoPlist": {
+        "NSUbiquitousContainers": {}
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0f172a"
+      },
+      "package": "com.sammydev.budgettool",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "budget-tool"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-sqlite",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "QuickAddWidget",
+              "label": "Budget Tool",
+              "description": "Quick-log expenses and income right from your home screen",
+              "minWidth": "180dp",
+              "minHeight": "80dp",
+              "minResizeWidth": "110dp",
+              "minResizeHeight": "60dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "updatePeriodMillis": 0,
+              "previewImage": "./assets/widget-preview.png",
+              "resize": "both",
+              "widgetCategory": "home_screen"
+            }
+          ]
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "fa87f4ad-2447-436e-b933-79a3fad2ca90"
+      }
+    }
+  }
+}
