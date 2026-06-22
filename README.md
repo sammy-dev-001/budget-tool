@@ -20,7 +20,7 @@ A Zero-Friction Expense Tracker built with React Native and Expo.
 
 1.  Clone the repository:
     ```bash
-    git clone https://github.com/yourusername/budget-tool.git
+    git clone https://github.com/sammy-dev-001/budget-tool.git
     cd budget-tool
     ```
 
