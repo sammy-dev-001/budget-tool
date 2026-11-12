@@ -9,7 +9,6 @@ import {
   Text,
   StyleSheet,
   SectionList,
-  SafeAreaView,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -17,20 +16,20 @@ import {
   PanResponder,
   TouchableOpacity,
   Alert,
-  DeviceEventEmitter,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
 import { EntityChatRouteProp, RootNavigationProp } from '../types/navigation';
 import { fetchTransactionsByEntity, TransactionRow } from '../db';
+import { useEntityTransactions, useUncategorizedTransactions } from '../hooks/useQueries';
 import { SmartInputBar } from '../SmartInputBar';
 import { Transaction } from '../processTransaction';
 import { useTransactionActions } from '../hooks/useTransactionActions';
-import { EVENTS } from '../events';
-import {
-  Colors, Typography, Radius, Shadows,
-  CATEGORY_ICONS, categoryColor, formatNGN,
-} from '../theme';
+import { Typography, Radius, Shadows, CATEGORY_ICONS, categoryColor, formatNGN } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 // ─────────────────────────────────────────────────────────────
 // HELPERS
@@ -62,6 +61,8 @@ function groupByDate(transactions: TransactionRow[]) {
 // ─────────────────────────────────────────────────────────────
 
 function BalanceBar({ transactions }: { transactions: TransactionRow[] }) {
+  const { colors } = useTheme();
+  const barStyles = getBarStyles(colors);
   const totalIncome  = transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const totalExpense = transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const net          = totalIncome - totalExpense;
@@ -80,7 +81,7 @@ function BalanceBar({ transactions }: { transactions: TransactionRow[] }) {
     <View style={barStyles.container}>
       <View style={barStyles.row}>
         <Text style={barStyles.label}>Balance</Text>
-        <Text style={[barStyles.amount, { color: isPos ? Colors.income : Colors.expense }]}>
+        <Text style={[barStyles.amount, { color: isPos ? colors.income : colors.expense }]}>
           {isPos ? '+' : '−'}{formatNGN(net, true)}
         </Text>
         <Text style={barStyles.count}>{transactions.length} entries</Text>
@@ -89,20 +90,24 @@ function BalanceBar({ transactions }: { transactions: TransactionRow[] }) {
         <Animated.View style={[barStyles.incomeBar, { width: incomeWidth }]} />
       </View>
       <View style={barStyles.legendRow}>
-        <Text style={[barStyles.legend, { color: Colors.income }]}>↑ {formatNGN(totalIncome, true)}</Text>
-        <Text style={[barStyles.legend, { color: Colors.expense }]}>↓ {formatNGN(totalExpense, true)}</Text>
+        <Text style={[barStyles.legend, { color: colors.income }]}>
+          <Feather name="arrow-up-right" size={12} color={colors.income} /> {formatNGN(totalIncome, true)}
+        </Text>
+        <Text style={[barStyles.legend, { color: colors.expense }]}>
+          <Feather name="arrow-down-right" size={12} color={colors.expense} /> {formatNGN(totalExpense, true)}
+        </Text>
       </View>
     </View>
   );
 }
 
-const barStyles = StyleSheet.create({
+const getBarStyles = (colors: any) => StyleSheet.create({
   container: {
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
+    borderBottomColor: colors.border,
     gap: 6,
   },
   row: {
@@ -113,7 +118,7 @@ const barStyles = StyleSheet.create({
   label: {
     ...Typography.xs,
     fontWeight: '700',
-    color: Colors.textMuted,
+    color: colors.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
     flex: 1,
@@ -124,17 +129,17 @@ const barStyles = StyleSheet.create({
   },
   count: {
     ...Typography.xs,
-    color: Colors.textMuted,
+    color: colors.textMuted,
   },
   track: {
     height: 4,
-    backgroundColor: Colors.expenseDim + 'CC',
+    backgroundColor: colors.expenseDim + 'CC',
     borderRadius: Radius.full,
     overflow: 'hidden',
   },
   incomeBar: {
     height: '100%',
-    backgroundColor: Colors.income,
+    backgroundColor: colors.income,
     borderRadius: Radius.full,
   },
   legendRow: {
@@ -162,20 +167,31 @@ function SwipeableMessage({
   onDelete: (id: number) => void;
   onEdit: (id: number) => void;
 }) {
+  const { colors, isDark } = useTheme();
+  const bubbleStyles = getBubbleStyles(colors);
   const isExpense    = item.type === 'expense';
   const catColor     = categoryColor(item.category);
   const translateX   = useRef(new Animated.Value(0)).current;
   const deleteOpacity = useRef(new Animated.Value(0)).current;
+  const hasTriggeredHaptic = useRef(false);
 
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dy) < 20,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dy) < 10,
       onPanResponderMove: (_, g) => {
         const dx = isExpense ? Math.min(g.dx, 0) : Math.max(g.dx, 0);
         translateX.setValue(dx);
         deleteOpacity.setValue(Math.min(Math.abs(dx) / SWIPE_THRESHOLD, 1));
+
+        if (Math.abs(dx) >= SWIPE_THRESHOLD && !hasTriggeredHaptic.current) {
+          hasTriggeredHaptic.current = true;
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        } else if (Math.abs(dx) < SWIPE_THRESHOLD && hasTriggeredHaptic.current) {
+          hasTriggeredHaptic.current = false;
+        }
       },
       onPanResponderRelease: (_, g) => {
+        hasTriggeredHaptic.current = false;
         if (Math.abs(g.dx) > SWIPE_THRESHOLD) {
           Animated.timing(translateX, {
             toValue: isExpense ? -300 : 300,
@@ -200,16 +216,18 @@ function SwipeableMessage({
       <Animated.View
         style={[
           bubbleStyles.deleteHint,
-          isExpense ? bubbleStyles.deleteLeft : bubbleStyles.deleteRight,
+          isExpense ? bubbleStyles.deleteRight : bubbleStyles.deleteLeft,
           { opacity: deleteOpacity },
         ]}
       >
-        <Feather name="trash-2" size={22} color={Colors.expenseDark} />
+        <Feather name="trash-2" size={22} color={colors.expenseDark} />
       </Animated.View>
 
       <Animated.View style={{ transform: [{ translateX }] }} {...pan.panHandlers}>
         <TouchableOpacity activeOpacity={0.8} onPress={() => onEdit(item.id)}>
-          <View
+          <BlurView
+            intensity={isDark ? 30 : 60}
+            tint={isDark ? 'dark' : 'light'}
             style={[
               bubbleStyles.bubble,
               isExpense ? bubbleStyles.expBubble : bubbleStyles.incBubble,
@@ -228,19 +246,19 @@ function SwipeableMessage({
 
             {/* Footer: amount + time */}
             <View style={bubbleStyles.footer}>
-              <Text style={[bubbleStyles.amount, { color: isExpense ? Colors.expense : Colors.income }]}>
+              <Text style={[bubbleStyles.amount, { color: isExpense ? colors.expense : colors.income }]}>
                 {isExpense ? '−' : '+'}{formatNGN(item.amount, true)}
               </Text>
               <Text style={bubbleStyles.time}>{timeStr}</Text>
             </View>
-          </View>
+          </BlurView>
         </TouchableOpacity>
       </Animated.View>
     </View>
   );
 }
 
-const bubbleStyles = StyleSheet.create({
+const getBubbleStyles = (colors: any) => StyleSheet.create({
   wrapper: {
     width: '100%',
     marginBottom: 10,
@@ -259,23 +277,21 @@ const bubbleStyles = StyleSheet.create({
   deleteRight: { right: 0 },
 
   bubble: {
-    maxWidth: '80%',
-    minWidth: 140,
-    borderRadius: Radius.lg,
-    padding: 12,
-    gap: 6,
+    maxWidth: '85%',
+    borderRadius: Radius.xl,
+    padding: 14,
+    gap: 8,
+    overflow: 'hidden',
   },
   expBubble: {
-    backgroundColor: Colors.surface2,
-    borderBottomRightRadius: 4,
+    backgroundColor: colors.surface2 + '80', // semi-transparent
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border + '50',
   },
   incBubble: {
-    backgroundColor: Colors.incomeDark,
-    borderBottomLeftRadius: 4,
+    backgroundColor: colors.incomeDark + '60', // semi-transparent
     borderWidth: 1,
-    borderColor: Colors.incomeMid + '40',
+    borderColor: colors.incomeMid + '30',
   },
 
   catTag: {
@@ -294,8 +310,8 @@ const bubbleStyles = StyleSheet.create({
     fontWeight: '500',
     lineHeight: 20,
   },
-  expText: { color: Colors.text },
-  incText: { color: Colors.income + 'E0' },
+  expText: { color: colors.text },
+  incText: { color: colors.income + 'E0' },
 
   footer: {
     flexDirection: 'row',
@@ -309,7 +325,7 @@ const bubbleStyles = StyleSheet.create({
   },
   time: {
     ...Typography.xs,
-    color: Colors.textMuted,
+    color: colors.textMuted,
   },
 });
 
@@ -318,31 +334,33 @@ const bubbleStyles = StyleSheet.create({
 // ─────────────────────────────────────────────────────────────
 
 export default function EntityChatScreen() {
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const styles = React.useMemo(() => getStyles(colors, insets), [colors, insets]);
   const route = useRoute<EntityChatRouteProp>();
   const navigation = useNavigation<RootNavigationProp>();
   const { entityName } = route.params;
 
-  const [transactions, setTransactions] = useState<TransactionRow[]>([]);
-  const [loading, setLoading]           = useState(true);
+  const [optimisticTxs, setOptimisticTxs] = useState<TransactionRow[] | null>(null);
   const { removeTransaction }           = useTransactionActions();
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await fetchTransactionsByEntity(entityName);
-      setTransactions(data);
-    } catch (err) {
-      console.error('[EntityChat] load error:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [entityName]);
+  const isUncat = !entityName;
+  const { data: entityData = [], isLoading: entityLoading, refetch: refetchEntity } = useEntityTransactions(entityName);
+  const { data: uncatData = [], isLoading: uncatLoading, refetch: refetchUncat } = useUncategorizedTransactions();
+
+  const dbTransactions = isUncat ? uncatData : entityData;
+  const loading = isUncat ? uncatLoading : entityLoading;
+  const transactions = optimisticTxs ?? dbTransactions;
+
+  const load = useCallback(() => {
+    if (isUncat) refetchUncat();
+    else refetchEntity();
+  }, [isUncat, refetchUncat, refetchEntity]);
 
   useEffect(() => {
-    load();
-    const sub = DeviceEventEmitter.addListener(EVENTS.DB_UPDATED, load);
-    return () => sub.remove();
-  }, [load]);
+    // Sync optimistic updates back to null when DB fetch completes
+    setOptimisticTxs(null);
+  }, [dbTransactions]);
 
   const handleSubmit = useCallback((_: Transaction) => { load(); }, [load]);
 
@@ -352,12 +370,12 @@ export default function EntityChatScreen() {
       {
         text: 'Delete', style: 'destructive',
         onPress: async () => {
+          setOptimisticTxs(transactions.filter((t: TransactionRow) => t.id !== id));
           await removeTransaction(id);
-          setTransactions((prev) => prev.filter((t) => t.id !== id));
         },
       },
     ]);
-  }, [removeTransaction]);
+  }, [removeTransaction, transactions]);
 
   const sections = useMemo(() => groupByDate(transactions), [transactions]);
 
@@ -387,16 +405,16 @@ export default function EntityChatScreen() {
 
   if (loading && transactions.length === 0) {
     return (
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
         <View style={styles.loadingBox}>
-          <ActivityIndicator size="large" color={Colors.accent} />
+          <ActivityIndicator size="large" color={colors.accent} />
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
       {/* Balance bar */}
       {transactions.length > 0 && <BalanceBar transactions={transactions} />}
 
@@ -407,7 +425,7 @@ export default function EntityChatScreen() {
       >
         {transactions.length === 0 ? (
           <View style={styles.emptyBox}>
-            <Feather name="message-square" size={48} color={Colors.borderMid} style={{ marginBottom: 8 }} />
+            <Feather name="message-square" size={48} color={colors.borderMid} style={{ marginBottom: 8 }} />
             <Text style={styles.emptyTitle}>
               {entityName ? `Start tracking with ${entityName}` : 'Unnamed Entries'}
             </Text>
@@ -437,7 +455,7 @@ export default function EntityChatScreen() {
           />
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -445,10 +463,10 @@ export default function EntityChatScreen() {
 // STYLES
 // ─────────────────────────────────────────────────────────────
 
-const styles = StyleSheet.create({
+const getStyles = (colors: any, insets: { bottom: number }) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.bg,
+    backgroundColor: colors.bg,
   },
   flex: { flex: 1 },
   loadingBox: {
@@ -463,8 +481,8 @@ const styles = StyleSheet.create({
     marginVertical: 12,
   },
   datePillText: {
-    backgroundColor: Colors.surface2,
-    color: Colors.textSub,
+    backgroundColor: colors.surface2,
+    color: colors.textSub,
     ...Typography.xs,
     fontWeight: '700',
     paddingHorizontal: 12,
@@ -489,17 +507,17 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 32,
   },
-  emptyTitle:   { ...Typography.lg, fontWeight: '700', color: Colors.textSub, textAlign: 'center' },
-  emptyHint:    { ...Typography.base, color: Colors.textMuted, textAlign: 'center', lineHeight: 24 },
-  emptyExample: { color: Colors.accent, fontWeight: '700' },
+  emptyTitle:   { ...Typography.lg, fontWeight: '700', color: colors.textSub, textAlign: 'center' },
+  emptyHint:    { ...Typography.base, color: colors.textMuted, textAlign: 'center', lineHeight: 24 },
+  emptyExample: { color: colors.accent, fontWeight: '700' },
 
   // ── Input ────────────────────────────────────────────────
   inputContainer: {
     paddingHorizontal: 8,
-    paddingBottom: Platform.OS === 'ios' ? 10 : 16,
+    paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 10 : 16),
     paddingTop: 8,
-    backgroundColor: Colors.bg,
+    backgroundColor: colors.bg,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.border,
+    borderTopColor: colors.border,
   },
 });

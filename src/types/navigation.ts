@@ -1,23 +1,31 @@
+import { NavigatorScreenParams, RouteProp, CompositeNavigationProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RouteProp } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+
+export type RootTabParamList = {
+  Dashboard: undefined;
+  Inbox: undefined;
+  AllTransactions: { filter?: string } | undefined;
+  CategoryManager: undefined;
+};
 
 export type RootStackParamList = {
-  Inbox: undefined;
-  Dashboard: undefined;
-  /** QuickAdd can receive an optional type to pre-select the toggle */
+  Tabs: NavigatorScreenParams<RootTabParamList>;
   QuickAdd: { type?: 'income' | 'expense' } | undefined;
   EntityChat: { entityName: string };
-  /** Full chronological transaction list */
-  AllTransactions: { filter?: string } | undefined;
   EditTransaction: { transactionId: number };
-  CategoryManager: undefined;
   WidgetConfig: { widgetId: number };
 };
 
-export type RootNavigationProp = NativeStackNavigationProp<RootStackParamList>;
-export type AllTransactionsRouteProp = RouteProp<RootStackParamList, 'AllTransactions'>;
+export type RootNavigationProp = CompositeNavigationProp<
+  NativeStackNavigationProp<RootStackParamList>,
+  BottomTabNavigationProp<RootTabParamList>
+>;
+export type RootTabNavigationProp = BottomTabNavigationProp<RootTabParamList>;
+
+export type AllTransactionsRouteProp = RouteProp<RootTabParamList, 'AllTransactions'>;
 export type EntityChatRouteProp   = RouteProp<RootStackParamList, 'EntityChat'>;
-export type DashboardRouteProp    = RouteProp<RootStackParamList, 'Dashboard'>;
+export type DashboardRouteProp    = RouteProp<RootTabParamList, 'Dashboard'>;
 export type QuickAddRouteProp     = RouteProp<RootStackParamList, 'QuickAdd'>;
 export type EditTransactionRouteProp = RouteProp<RootStackParamList, 'EditTransaction'>;
 export type WidgetConfigRouteProp    = RouteProp<RootStackParamList, 'WidgetConfig'>;

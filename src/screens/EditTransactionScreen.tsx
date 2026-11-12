@@ -14,14 +14,17 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList, EditTransactionRouteProp } from '../types/navigation';
+import { RootStackParamList, EditTransactionRouteProp, RootNavigationProp } from '../types/navigation';
 import { fetchTransactionById, TransactionRow } from '../db';
 import { useTransactionActions } from '../hooks/useTransactionActions';
-import { Colors, Typography, Radius } from '../theme';
+import { Typography, Radius } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 import { CategoryPickerModal } from '../components/CategoryPickerModal';
 
 export default function EditTransactionScreen() {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { colors, isDark } = useTheme();
+  const styles = React.useMemo(() => getStyles(colors), [colors]);
+  const navigation = useNavigation<RootNavigationProp>();
   const route = useRoute<EditTransactionRouteProp>();
   const transactionId = route.params.transactionId;
 
@@ -73,7 +76,7 @@ export default function EditTransactionScreen() {
   if (loading) {
     return (
       <View style={[styles.root, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator color={Colors.accent} />
+        <ActivityIndicator color={colors.accent} />
       </View>
     );
   }
@@ -84,7 +87,7 @@ export default function EditTransactionScreen() {
         <View style={styles.header}>
           <Text style={styles.title}>Edit Transaction</Text>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.closeBtn}>
-            <Feather name="x" size={24} color={Colors.textSub} />
+            <Feather name="x" size={24} color={colors.textSub} />
           </TouchableOpacity>
         </View>
 
@@ -122,7 +125,7 @@ export default function EditTransactionScreen() {
             <Text style={styles.pickerTriggerText}>
               {category || 'Select Category'}
             </Text>
-            <Feather name="chevron-down" size={16} color={Colors.textSub} />
+            <Feather name="chevron-down" size={16} color={colors.textSub} />
           </TouchableOpacity>
 
           <Text style={styles.label}>Description</Text>
@@ -149,10 +152,10 @@ export default function EditTransactionScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (colors: any) => StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Colors.bg,
+    backgroundColor: colors.bg,
   },
   flex: { flex: 1 },
   header: {
@@ -160,11 +163,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     padding: 20,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   title: {
     ...Typography.xl,
-    color: Colors.text,
+    color: colors.text,
     fontWeight: '700',
   },
   closeBtn: {
@@ -176,7 +179,7 @@ const styles = StyleSheet.create({
   toggleRow: {
     flexDirection: 'row',
     marginBottom: 24,
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     borderRadius: Radius.full,
     padding: 4,
   },
@@ -186,41 +189,41 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     alignItems: 'center',
   },
-  toggleActiveExp: { backgroundColor: Colors.expense },
-  toggleActiveInc: { backgroundColor: Colors.income },
-  toggleText: { ...Typography.base, color: Colors.textSub, fontWeight: '600' },
+  toggleActiveExp: { backgroundColor: colors.expense },
+  toggleActiveInc: { backgroundColor: colors.income },
+  toggleText: { ...Typography.base, color: colors.textSub, fontWeight: '600' },
   toggleTextActive: { color: '#fff' },
   label: {
     ...Typography.sm,
-    color: Colors.textSub,
+    color: colors.textSub,
     marginBottom: 8,
     marginTop: 16,
   },
   input: {
-    backgroundColor: Colors.surface,
-    color: Colors.text,
+    backgroundColor: colors.surface,
+    color: colors.text,
     ...Typography.base,
     padding: 14,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   pickerTrigger: {
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     padding: 14,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   pickerTriggerText: {
     ...Typography.base,
-    color: Colors.text,
+    color: colors.text,
   },
   saveBtn: {
-    backgroundColor: Colors.accent,
+    backgroundColor: colors.accent,
     marginTop: 32,
     padding: 16,
     borderRadius: Radius.full,

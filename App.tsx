@@ -3,9 +3,8 @@
 // Budget Tool — Root Component & Navigation
 // ============================================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
-  SafeAreaView,
   StatusBar,
   StyleSheet,
   Text,
@@ -13,16 +12,19 @@ import {
   ActivityIndicator,
   TouchableOpacity,
 } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
-import {
-  createNativeStackNavigator,
-  NativeStackNavigationProp,
-} from '@react-navigation/native-stack';
+import { NavigationContainer, LinkingOptions, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import { createNativeStackNavigator, NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './src/queryClient';
+import { Feather } from '@expo/vector-icons';
+import { useRoute } from '@react-navigation/native';
+import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
+
 import { initDatabase } from './src/db';
 import { SmartInputBar } from './src/SmartInputBar';
-import type { RootStackParamList } from './src/types/navigation';
-import type { QuickAddRouteProp } from './src/types/navigation';
-import { useRoute } from '@react-navigation/native';
+import type { RootStackParamList, RootTabParamList, QuickAddRouteProp } from './src/types/navigation';
 
 import InboxScreen          from './src/screens/InboxScreen';
 import EntityChatScreen     from './src/screens/EntityChatScreen';
@@ -31,30 +33,35 @@ import AllTransactionsScreen from './src/screens/AllTransactionsScreen';
 import EditTransactionScreen from './src/screens/EditTransactionScreen';
 import CategoryManagerScreen from './src/screens/CategoryManagerScreen';
 import WidgetConfigScreen    from './src/screens/WidgetConfigScreen';
-import { Colors, Radius, Typography } from './src/theme';
+import { Typography } from './src/theme';
+import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { ToastProvider } from './src/theme/ToastContext';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const Tab = createBottomTabNavigator<RootTabParamList>();
 
 // ─────────────────────────────────────────────────────────────
 // DEEP LINKING
 // ─────────────────────────────────────────────────────────────
 
-const linking = {
+const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ['budget-tool://'],
   config: {
     screens: {
-      // budget-tool://add           → QuickAdd (no type)
-      // budget-tool://add?type=expense → QuickAdd pre-selected
       QuickAdd:        { path: 'add' },
-      Dashboard:       'dashboard',
-      AllTransactions: 'history',
       WidgetConfig:    'widget-config',
+      Tabs: {
+        screens: {
+          Dashboard:       'dashboard',
+          AllTransactions: 'history',
+        }
+      }
     },
   },
 };
 
 // ─────────────────────────────────────────────────────────────
-// QUICK ADD SCREEN
+// QUICK ADD SCREEN (MODAL)
 // ─────────────────────────────────────────────────────────────
 
 function QuickAddScreen({
@@ -62,16 +69,16 @@ function QuickAddScreen({
 }: {
   navigation: NativeStackNavigationProp<RootStackParamList, 'QuickAdd'>;
 }) {
-  // Read optional type param from deep link / widget
   const route = useRoute<QuickAddRouteProp>();
   const initialToggle = route.params?.type ?? undefined;
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => getStyles(colors), [colors]);
 
   return (
-    <SafeAreaView style={styles.qaRoot}>
-      <StatusBar barStyle="light-content" backgroundColor={Colors.bg} />
-
-      {/* Header */}
-      <View style={styles.qaHeader}>
+    <BlurView intensity={isDark ? 50 : 80} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill}>
+      <SafeAreaView style={styles.qaRoot}>
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor="transparent" translucent />
+        <View style={styles.qaHeader}>
         <View>
           <Text style={styles.qaTitle}>Quick Add</Text>
           <Text style={styles.qaSub}>
@@ -91,8 +98,6 @@ function QuickAddScreen({
           <Text style={styles.qaCloseText}>✕</Text>
         </TouchableOpacity>
       </View>
-
-      {/* Input */}
       <View style={styles.qaInputWrapper}>
         <SmartInputBar
           forceFocus
@@ -106,8 +111,66 @@ function QuickAddScreen({
             }, 50);
           }}
         />
-      </View>
-    </SafeAreaView>
+        </View>
+      </SafeAreaView>
+    </BlurView>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// TAB NAVIGATOR
+// ─────────────────────────────────────────────────────────────
+
+function TabNavigator() {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  
+  return (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        headerStyle:      { backgroundColor: colors.surface, shadowColor: 'transparent', elevation: 0 },
+        headerTintColor:  colors.text,
+        headerTitleStyle: { fontWeight: '700', fontSize: 17 },
+        tabBarActiveTintColor: colors.accent,
+        tabBarInactiveTintColor: colors.textMuted,
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          paddingBottom: Math.max(insets.bottom, 5),
+          paddingTop: 5,
+          height: 60 + Math.max(insets.bottom, 0),
+        },
+        tabBarIcon: ({ color, size }) => {
+          let iconName: any = 'home';
+          if (route.name === 'Dashboard') iconName = 'pie-chart';
+          else if (route.name === 'Inbox') iconName = 'plus-circle';
+          else if (route.name === 'AllTransactions') iconName = 'list';
+          else if (route.name === 'CategoryManager') iconName = 'settings';
+          return <Feather name={iconName} size={size} color={color} />;
+        },
+      })}
+    >
+      <Tab.Screen 
+        name="Dashboard" 
+        component={DashboardScreen} 
+        options={{ title: 'Analytics' }} 
+      />
+      <Tab.Screen 
+        name="Inbox" 
+        component={InboxScreen} 
+        options={{ title: 'Add' }} 
+      />
+      <Tab.Screen 
+        name="AllTransactions" 
+        component={AllTransactionsScreen} 
+        options={{ title: 'History' }} 
+      />
+      <Tab.Screen 
+        name="CategoryManager" 
+        component={CategoryManagerScreen} 
+        options={{ title: 'Settings' }} 
+      />
+    </Tab.Navigator>
   );
 }
 
@@ -115,9 +178,11 @@ function QuickAddScreen({
 // ROOT COMPONENT
 // ─────────────────────────────────────────────────────────────
 
-export default function App() {
+function MainApp() {
   const [dbReady, setDbReady]   = useState(false);
   const [dbError, setDbError]   = useState<string | null>(null);
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => getStyles(colors), [colors]);
 
   useEffect(() => {
     initDatabase()
@@ -131,13 +196,13 @@ export default function App() {
   if (!dbReady) {
     return (
       <SafeAreaView style={styles.root}>
-        <StatusBar barStyle="light-content" backgroundColor={Colors.bg} />
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.bg} />
         <View style={styles.loadingRow}>
           {dbError ? (
             <Text style={styles.errorText}>⚠ DB Error: {dbError}</Text>
           ) : (
             <>
-              <ActivityIndicator color={Colors.accent} size="small" />
+              <ActivityIndicator color={colors.accent} size="small" />
               <Text style={styles.loadingText}>  Opening database…</Text>
             </>
           )}
@@ -146,71 +211,36 @@ export default function App() {
     );
   }
 
+  const navTheme = isDark ? DarkTheme : DefaultTheme;
+  const customNavTheme = {
+    ...navTheme,
+    colors: {
+      ...navTheme.colors,
+      background: colors.bg,
+      card: colors.surface,
+      text: colors.text,
+      border: colors.border,
+      primary: colors.accent,
+    },
+  };
+
   return (
-    <NavigationContainer linking={linking}>
-      <StatusBar barStyle="light-content" backgroundColor={Colors.bg} />
+    <NavigationContainer linking={linking} theme={customNavTheme}>
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.bg} />
       <Stack.Navigator
-        initialRouteName="Inbox"
         screenOptions={{
-          headerStyle:      { backgroundColor: Colors.surface },
-          headerTintColor:  Colors.text,
+          headerStyle:      { backgroundColor: colors.surface },
+          headerTintColor:  colors.text,
           headerTitleStyle: { fontWeight: '700', fontSize: 17 },
-          contentStyle:     { backgroundColor: Colors.bg },
+          contentStyle:     { backgroundColor: colors.bg },
           headerShadowVisible: false,
         }}
       >
-        {/* ── Inbox ──────────────────────────────────────── */}
-        <Stack.Screen
-          name="Inbox"
-          component={InboxScreen}
-          options={({ navigation }) => ({
-            title: 'Budget Tool',
-            headerRight: () => (
-              <View style={styles.headerButtons}>
-                <TouchableOpacity
-                  onPress={() => navigation.navigate('AllTransactions')}
-                  style={styles.headerBtn}
-                  accessibilityLabel="All transactions"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.headerBtnText}>🧾</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={() => navigation.navigate('CategoryManager')}
-                  style={styles.headerBtn}
-                  accessibilityLabel="Manage categories"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.headerBtnText}>🏷️</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={() => navigation.navigate('Dashboard')}
-                  style={styles.headerBtn}
-                  accessibilityLabel="Open dashboard"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.headerBtnText}>📊</Text>
-                </TouchableOpacity>
-              </View>
-            ),
-          })}
+        <Stack.Screen 
+          name="Tabs" 
+          component={TabNavigator} 
+          options={{ headerShown: false }} 
         />
-
-        {/* ── Dashboard ──────────────────────────────────── */}
-        <Stack.Screen
-          name="Dashboard"
-          component={DashboardScreen}
-          options={{ title: 'Analytics' }}
-        />
-
-        {/* ── All Transactions ───────────────────────────── */}
-        <Stack.Screen
-          name="AllTransactions"
-          component={AllTransactionsScreen}
-          options={{ title: 'All Transactions' }}
-        />
-
-        {/* ── Entity Chat ────────────────────────────────── */}
         <Stack.Screen
           name="EntityChat"
           component={EntityChatScreen}
@@ -219,19 +249,16 @@ export default function App() {
             headerBackTitleVisible: false,
           })}
         />
-
-        {/* ── Quick Add (modal) ──────────────────────────── */}
         <Stack.Screen
           name="QuickAdd"
           component={QuickAddScreen}
           options={{
-            presentation:  'modal',
+            presentation:  'transparentModal',
             headerShown:   false,
             animation:     'slide_from_bottom',
+            contentStyle:  { backgroundColor: 'transparent' }
           }}
         />
-
-        {/* ── Edit Transaction (modal) ────────────────────── */}
         <Stack.Screen
           name="EditTransaction"
           component={EditTransactionScreen}
@@ -241,19 +268,6 @@ export default function App() {
             animation: 'slide_from_bottom',
           }}
         />
-
-        {/* ── Category Manager ───────────────────────────── */}
-        <Stack.Screen
-          name="CategoryManager"
-          component={CategoryManagerScreen}
-          options={{
-            title: 'Manage Categories',
-            headerStyle: { backgroundColor: Colors.surface },
-            headerTintColor: Colors.text,
-          }}
-        />
-
-        {/* ── Widget Configuration ───────────────────────── */}
         <Stack.Screen
           name="WidgetConfig"
           component={WidgetConfigScreen}
@@ -268,14 +282,26 @@ export default function App() {
   );
 }
 
+export default function App() {
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <QueryClientProvider client={queryClient}>
+          <MainApp />
+        </QueryClientProvider>
+      </ToastProvider>
+    </ThemeProvider>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────
 // STYLES
 // ─────────────────────────────────────────────────────────────
 
-const styles = StyleSheet.create({
+const getStyles = (colors: any) => StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Colors.bg,
+    backgroundColor: colors.bg,
   },
   loadingRow: {
     flex: 1,
@@ -284,30 +310,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   loadingText: {
-    color: Colors.textSub,
+    color: colors.textSub,
     ...Typography.base,
   },
   errorText: {
-    color: Colors.expense,
+    color: colors.expense,
     ...Typography.base,
   },
-
-  // ── Header buttons ──────────────────────────────────────
-  headerButtons: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  headerBtn: {
-    padding: 6,
-  },
-  headerBtnText: {
-    fontSize: 20,
-  },
-
-  // ── QuickAdd screen ─────────────────────────────────────
   qaRoot: {
     flex: 1,
-    backgroundColor: Colors.bg,
+    backgroundColor: 'transparent',
   },
   qaHeader: {
     flexDirection: 'row',
@@ -317,34 +329,32 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
+    borderBottomColor: colors.border + '50',
   },
   qaTitle: {
     ...Typography.xl,
     fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.5,
+    color: colors.text,
   },
   qaSub: {
     ...Typography.sm,
-    color: Colors.textSub,
-    marginTop: 3,
+    color: colors.textSub,
+    marginTop: 2,
   },
   qaClose: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.surface2,
-    alignItems: 'center',
-    justifyContent: 'center',
+    padding: 8,
+    backgroundColor: colors.surface2 + '80',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border + '50',
   },
   qaCloseText: {
-    ...Typography.base,
-    color: Colors.textSub,
+    color: colors.textSub,
+    fontSize: 16,
     fontWeight: '600',
   },
   qaInputWrapper: {
-    paddingHorizontal: 12,
-    paddingTop: 16,
+    flex: 1,
+    padding: 12,
   },
 });

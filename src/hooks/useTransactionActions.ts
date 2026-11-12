@@ -14,6 +14,7 @@ import {
 import type { Transaction } from '../processTransaction';
 import { syncWidgetBalance } from '../syncWidget';
 import { emitDbUpdated } from '../events';
+import { useToast } from '../theme/ToastContext';
 
 // ─────────────────────────────────────────────────────────────
 // TYPES
@@ -54,6 +55,7 @@ export interface UseTransactionActionsReturn {
 export function useTransactionActions(): UseTransactionActionsReturn {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const { showToast } = useToast();
 
   // ── Save ──────────────────────────────────────────────────
   const saveTransaction = useCallback(
@@ -72,6 +74,7 @@ export function useTransactionActions(): UseTransactionActionsReturn {
         });
 
         setSaveStatus('saved');
+        showToast('Transaction saved', 'success');
         
         // Background syncs
         emitDbUpdated();
@@ -93,6 +96,7 @@ export function useTransactionActions(): UseTransactionActionsReturn {
           err instanceof Error ? err.message : 'Unknown database error';
         setSaveStatus('error');
         setSaveError(message);
+        showToast('Failed to save transaction', 'error');
         console.error('[useTransactionActions] ❌ Save failed:', message);
         throw err; // re-throw so caller can react if needed
       }
@@ -114,6 +118,7 @@ export function useTransactionActions(): UseTransactionActionsReturn {
         await updateTransaction(id, data);
 
         setSaveStatus('saved');
+        showToast('Transaction updated', 'success');
         emitDbUpdated();
         syncWidgetBalance();
 
@@ -126,6 +131,7 @@ export function useTransactionActions(): UseTransactionActionsReturn {
         const message = err instanceof Error ? err.message : 'Unknown database error';
         setSaveStatus('error');
         setSaveError(message);
+        showToast('Failed to update transaction', 'error');
         console.error('[useTransactionActions] ❌ Edit failed:', message);
         throw err;
       }
@@ -154,11 +160,13 @@ export function useTransactionActions(): UseTransactionActionsReturn {
       // Background syncs
       emitDbUpdated();
       syncWidgetBalance();
+      showToast('Transaction deleted', 'success');
 
       if (__DEV__) {
         console.log(`[useTransactionActions] 🗑 Removed transaction id=${id}`);
       }
     } catch (err) {
+      showToast('Failed to delete transaction', 'error');
       console.error('[useTransactionActions] ❌ Remove failed:', err);
       throw err;
     }
@@ -172,11 +180,13 @@ export function useTransactionActions(): UseTransactionActionsReturn {
       // Background syncs
       emitDbUpdated();
       syncWidgetBalance();
+      showToast('All transactions cleared', 'success');
 
       if (__DEV__) {
         console.log('[useTransactionActions] 🗑 All transactions cleared');
       }
     } catch (err) {
+      showToast('Failed to clear transactions', 'error');
       console.error('[useTransactionActions] ❌ Clear all failed:', err);
       throw err;
     }

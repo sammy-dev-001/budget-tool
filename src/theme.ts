@@ -59,7 +59,7 @@ export const Colors = {
     Income:        '#10d97e',
     Uncategorized: '#4a6080',
   } as Record<string, string>,
-} as const;
+};
 
 // ── Typography ───────────────────────────────────────────────────
 export const Typography = {
@@ -125,21 +125,46 @@ export const Radius = {
 
 // ── Category helpers ─────────────────────────────────────────────
 export const CATEGORY_ICONS: Record<string, string> = {
-  Transport:     '🚗',
-  Food:          '🍔',
-  Shopping:      '🛍',
-  Entertainment: '🎬',
-  Health:        '💊',
-  Utilities:     '💡',
-  Finance:       '🏦',
-  Income:        '💰',
-  Education:     '📚',
-  Uncategorized: '📌',
+  Transport:     'truck',
+  Food:          'coffee',
+  Shopping:      'shopping-cart',
+  Entertainment: 'film',
+  Health:        'activity',
+  Utilities:     'zap',
+  Finance:       'briefcase',
+  Income:        'dollar-sign',
+  Education:     'book',
+  Uncategorized: 'tag',
 };
 
 export function categoryColor(cat: string): string {
   return Colors.categories[cat] ?? Colors.categories.Uncategorized;
 }
+
+// ── Custom Category Presets ───────────────────────────────────────────────
+export const ICON_PRESETS = [
+  'coffee', 'truck', 'zap', 'film', 'dollar-sign', 'shopping-cart', 'activity', 'book', 'navigation', 
+  'home', 'briefcase', 'grid', 'smile', 'heart', 'feather', 'gift', 'scissors', 'monitor', 'music', 
+  'camera', 'smartphone', 'tag', 'star'
+];
+
+export const COLOR_PRESETS = [
+  '#EF4444', // Red
+  '#3B82F6', // Blue
+  '#F59E0B', // Orange
+  '#10B981', // Emerald
+  '#A855F7', // Purple
+  '#EC4899', // Pink
+  '#06B6D4', // Cyan
+  '#10D97E', // Mint Green
+  '#6B7280', // Gray
+  '#F43F5E', // Rose
+  '#84CC16', // Lime
+  '#14B8A6', // Teal
+];
+
+export const DEFAULT_CATEGORY_ICON = 'tag';
+export const DEFAULT_CATEGORY_COLOR = '#6B7280';
 
 // ── Avatar helpers ───────────────────────────────────────────────
 const AVATAR_POOL = [

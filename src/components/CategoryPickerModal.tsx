@@ -14,11 +14,14 @@ import {
   ActivityIndicator,
   SafeAreaView,
   DeviceEventEmitter,
+  TextInput,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { fetchAllCategories, CategoryRow } from '../db';
 import { EVENTS } from '../events';
-import { Colors, Typography, Radius, Shadows } from '../theme';
+import { Typography, Radius, Shadows } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 interface CategoryPickerModalProps {
   visible: boolean;
@@ -35,9 +38,12 @@ export function CategoryPickerModal({
   onSelectCategory,
   onManageCategories,
 }: CategoryPickerModalProps) {
+  const { colors, isDark } = useTheme();
+  const styles = React.useMemo(() => getStyles(colors), [colors]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const loadCategories = useCallback(async () => {
     try {
@@ -56,6 +62,7 @@ export function CategoryPickerModal({
   useEffect(() => {
     if (visible) {
       loadCategories();
+      setSearchQuery('');
     }
 
     const sub = DeviceEventEmitter.addListener(EVENTS.DB_UPDATED, loadCategories);
@@ -64,7 +71,7 @@ export function CategoryPickerModal({
 
   const renderItem = ({ item }: { item: CategoryRow }) => {
     const isSelected = selectedCategoryName === item.name;
-    const catColor = item.color || Colors.accent;
+    const catColor = item.color || colors.accent;
     
     return (
       <TouchableOpacity
@@ -73,6 +80,7 @@ export function CategoryPickerModal({
           isSelected && { backgroundColor: catColor + '20', borderColor: catColor },
         ]}
         onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
           onSelectCategory(item.name);
           onClose();
         }}
@@ -106,7 +114,7 @@ export function CategoryPickerModal({
               <Text style={styles.subtitle}>Choose one to classify this entry</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close picker">
-              <Feather name="x" size={18} color={Colors.textSub} />
+              <Feather name="x" size={18} color={colors.textSub} />
             </TouchableOpacity>
           </View>
 
@@ -117,15 +125,34 @@ export function CategoryPickerModal({
             </View>
           )}
 
+          {/* Search Bar */}
+          <View style={styles.searchContainer}>
+            <Feather name="search" size={18} color={colors.textMuted} style={styles.searchIcon} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search categories..."
+              placeholderTextColor={colors.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Feather name="x-circle" size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            )}
+          </View>
+
           {/* List Content */}
           {loading ? (
             <View style={styles.loaderContainer}>
-              <ActivityIndicator color={Colors.accent} size="large" />
+              <ActivityIndicator color={colors.accent} size="large" />
               <Text style={styles.loaderText}>Loading categories...</Text>
             </View>
           ) : (
             <FlatList
-              data={categories}
+              data={categories.filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()))}
               keyExtractor={(item) => item.id.toString()}
               renderItem={renderItem}
               contentContainerStyle={styles.listContent}
@@ -158,20 +185,20 @@ export function CategoryPickerModal({
   );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (colors: any) => StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(7, 16, 31, 0.85)',
     justifyContent: 'flex-end',
   },
   modalContainer: {
-    backgroundColor: Colors.bgAlt,
+    backgroundColor: colors.bgAlt,
     borderTopLeftRadius: Radius.xl,
     borderTopRightRadius: Radius.xl,
     maxHeight: '80%',
     paddingBottom: 20,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
     ...Shadows.md,
   },
   header: {
@@ -182,35 +209,55 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   title: {
     ...Typography.lg,
-    color: Colors.text,
+    color: colors.text,
     fontWeight: '800',
   },
   subtitle: {
     ...Typography.xs,
-    color: Colors.textSub,
+    color: colors.textSub,
     marginTop: 2,
   },
   closeBtn: {
     width: 32,
     height: 32,
     borderRadius: Radius.full,
-    backgroundColor: Colors.surface2,
+    backgroundColor: colors.surface2,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface2,
+    marginHorizontal: 20,
+    marginTop: 16,
+    borderRadius: Radius.lg,
+    paddingHorizontal: 12,
+    height: 40,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    ...Typography.sm,
+    color: colors.text,
+  },
   errorContainer: {
-    backgroundColor: Colors.expenseDim,
+    backgroundColor: colors.expenseDim,
     padding: 12,
     margin: 16,
     borderRadius: Radius.md,
   },
   errorText: {
     ...Typography.sm,
-    color: Colors.expense,
+    color: colors.expense,
     fontWeight: '600',
   },
   loaderContainer: {
@@ -221,7 +268,7 @@ const styles = StyleSheet.create({
   },
   loaderText: {
     ...Typography.sm,
-    color: Colors.textMuted,
+    color: colors.textMuted,
   },
   listContent: {
     padding: 16,
@@ -232,12 +279,12 @@ const styles = StyleSheet.create({
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: Radius.md,
     borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   iconBadge: {
     width: 36,
@@ -250,7 +297,7 @@ const styles = StyleSheet.create({
   itemText: {
     flex: 1,
     ...Typography.base,
-    color: Colors.text,
+    color: colors.text,
     fontWeight: '600',
   },
   emptyContainer: {
@@ -259,22 +306,22 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     ...Typography.sm,
-    color: Colors.textMuted,
+    color: colors.textMuted,
   },
   manageBtn: {
     marginHorizontal: 16,
     marginTop: 8,
     paddingVertical: 14,
-    backgroundColor: Colors.surface2,
+    backgroundColor: colors.surface2,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   manageBtnText: {
     ...Typography.sm,
-    color: Colors.accentLight,
+    color: colors.accentLight,
     fontWeight: '700',
   },
 });

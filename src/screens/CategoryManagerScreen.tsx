@@ -21,175 +21,48 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { RootNavigationProp } from '../types/navigation';
 import { Feather } from '@expo/vector-icons';
-import {
-  fetchAllCategories,
-  createCategory,
-  updateCategory,
-  deleteCategory,
-  CategoryRow,
-} from '../db';
-import { emitDbUpdated } from '../events';
-import { syncWidgetBalance } from '../syncWidget';
-import { Colors, Typography, Radius, Shadows } from '../theme';
-
-const ICON_PRESETS = [
-  'coffee', 'truck', 'zap', 'film', 'dollar-sign', 'shopping-cart', 'activity', 'book', 'navigation', 
-  'home', 'briefcase', 'grid', 'smile', 'heart', 'feather', 'gift', 'scissors', 'monitor', 'music', 
-  'camera', 'smartphone', 'tag', 'star'
-];
-
-const COLOR_PRESETS = [
-  '#EF4444', // Red
-  '#3B82F6', // Blue
-  '#F59E0B', // Orange
-  '#10B981', // Emerald
-  '#A855F7', // Purple
-  '#EC4899', // Pink
-  '#06B6D4', // Cyan
-  '#10D97E', // Mint Green
-  '#6B7280', // Gray
-  '#F43F5E', // Rose
-  '#84CC16', // Lime
-  '#14B8A6', // Teal
-];
+import { CategoryRow } from '../db';
+import { Typography, Radius, Shadows, ICON_PRESETS, COLOR_PRESETS, DEFAULT_CATEGORY_ICON, DEFAULT_CATEGORY_COLOR } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
+import { useToast } from '../theme/ToastContext';
+import { useCategoryManager } from '../hooks/useCategoryManager';
+import { exportTransactionsToCSV } from '../utils/exportData';
 
 export default function CategoryManagerScreen() {
+  const { colors, isDark } = useTheme();
+  const { showToast } = useToast();
+  const styles = React.useMemo(() => getStyles(colors), [colors]);
   const navigation = useNavigation<RootNavigationProp>();
-  const [categories, setCategories] = useState<CategoryRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const {
+    categories,
+    loading,
+    actionLoading,
+    errorMsg,
+    name,
+    setName,
+    selectedIcon,
+    setSelectedIcon,
+    selectedColor,
+    setSelectedColor,
+    editingCategory,
+    handleSave,
+    handleStartEdit,
+    handleCancelEdit,
+    handleDelete,
+  } = useCategoryManager();
 
-  // Form states
-  const [name, setName] = useState('');
-  const [selectedIcon, setSelectedIcon] = useState('tag');
-  const [selectedColor, setSelectedColor] = useState('#6B7280');
-  const [editingCategory, setEditingCategory] = useState<CategoryRow | null>(null);
-
-  const loadCategories = useCallback(async () => {
+  const handleExport = async () => {
     try {
-      setErrorMsg(null);
-      const list = await fetchAllCategories();
-      setCategories(list);
-    } catch (err) {
-      console.error('[CategoryManager] Fetch error:', err);
-      setErrorMsg('Failed to load categories.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadCategories();
-  }, [loadCategories]);
-
-  const handleSave = async () => {
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      Alert.alert('Invalid Name', 'Category name cannot be empty.');
-      return;
-    }
-
-    setActionLoading(true);
-    setErrorMsg(null);
-
-    try {
-      if (editingCategory) {
-        // Prevent editing Uncategorized to avoid DB constraints issue
-        if (editingCategory.name === 'Uncategorized') {
-          Alert.alert('System Category', 'The default "Uncategorized" category cannot be edited.');
-          setActionLoading(false);
-          return;
-        }
-
-        await updateCategory(
-          editingCategory.id,
-          trimmedName,
-          selectedIcon,
-          selectedColor
-        );
+      showToast('Exporting data...', 'info');
+      const success = await exportTransactionsToCSV();
+      if (success) {
+        showToast('Export successful', 'success');
       } else {
-        // Check for duplicates
-        const lowerName = trimmedName.toLowerCase();
-        const duplicate = categories.some((c) => c.name.toLowerCase() === lowerName);
-        if (duplicate) {
-          Alert.alert('Duplicate Category', 'A category with this name already exists.');
-          setActionLoading(false);
-          return;
-        }
-
-        await createCategory(trimmedName, selectedIcon, selectedColor);
+        showToast('No data to export', 'info');
       }
-
-      // Reset form
-      setName('');
-      setSelectedIcon('tag');
-      setSelectedColor('#6B7280');
-      setEditingCategory(null);
-
-      // Reload & Sync
-      await loadCategories();
-      emitDbUpdated();
-      syncWidgetBalance();
     } catch (err) {
-      console.error('[CategoryManager] Save error:', err);
-      setErrorMsg('Failed to save category. Please try again.');
-    } finally {
-      setActionLoading(false);
+      showToast('Export failed', 'error');
     }
-  };
-
-  const handleStartEdit = (category: CategoryRow) => {
-    if (category.name === 'Uncategorized') {
-      Alert.alert('System Category', 'The default "Uncategorized" category cannot be modified.');
-      return;
-    }
-    setEditingCategory(category);
-    setName(category.name);
-    setSelectedIcon(category.icon || 'tag');
-    setSelectedColor(category.color || '#6B7280');
-    setErrorMsg(null);
-  };
-
-  const handleCancelEdit = () => {
-    setEditingCategory(null);
-    setName('');
-    setSelectedIcon('tag');
-    setSelectedColor('#6B7280');
-    setErrorMsg(null);
-  };
-
-  const handleDelete = (category: CategoryRow) => {
-    if (category.name === 'Uncategorized') {
-      Alert.alert('System Category', 'The default "Uncategorized" category cannot be deleted.');
-      return;
-    }
-
-    Alert.alert(
-      'Delete Category',
-      `Are you sure you want to delete "${category.name}"? Transactions under this category will become Uncategorized.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setActionLoading(true);
-            try {
-              await deleteCategory(category.id);
-              await loadCategories();
-              emitDbUpdated();
-              syncWidgetBalance();
-            } catch (err) {
-              console.error('[CategoryManager] Delete error:', err);
-              setErrorMsg('Failed to delete category.');
-            } finally {
-              setActionLoading(false);
-            }
-          },
-        },
-      ]
-    );
   };
 
   const renderCategoryItem = ({ item }: { item: CategoryRow }) => {
@@ -221,7 +94,7 @@ export default function CategoryManagerScreen() {
               accessibilityLabel={`Edit ${item.name}`}
               accessibilityRole="button"
             >
-              <Feather name="edit-2" size={16} color={Colors.textSub} />
+              <Feather name="edit-2" size={16} color={colors.textSub} />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.actionBtn}
@@ -229,7 +102,7 @@ export default function CategoryManagerScreen() {
               accessibilityLabel={`Delete ${item.name}`}
               accessibilityRole="button"
             >
-              <Feather name="trash-2" size={16} color={Colors.expense} />
+              <Feather name="trash-2" size={16} color={colors.expense} />
             </TouchableOpacity>
           </View>
         )}
@@ -261,7 +134,7 @@ export default function CategoryManagerScreen() {
           <TextInput
             style={styles.input}
             placeholder="Category Name"
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={colors.textMuted}
             value={name}
             onChangeText={setName}
             maxLength={25}
@@ -282,7 +155,7 @@ export default function CategoryManagerScreen() {
                   ]}
                   onPress={() => setSelectedIcon(iconName)}
                 >
-                  <Feather name={iconName as any} size={20} color={selectedIcon === iconName ? Colors.accentLight : Colors.textMuted} />
+                  <Feather name={iconName as any} size={20} color={selectedIcon === iconName ? colors.accentLight : colors.textMuted} />
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -338,16 +211,22 @@ export default function CategoryManagerScreen() {
           </View>
         </View>
 
-        {/* Categories Header */}
+        {/* Categories Header & Settings */}
         <View style={styles.listHeader}>
-          <Text style={styles.listTitle}>All Categories</Text>
-          <Text style={styles.listSub}>{categories.length} item{categories.length !== 1 ? 's' : ''}</Text>
+          <View>
+            <Text style={styles.listTitle}>All Categories</Text>
+            <Text style={styles.listSub}>{categories.length} item{categories.length !== 1 ? 's' : ''}</Text>
+          </View>
+          <TouchableOpacity style={styles.exportBtn} onPress={handleExport}>
+            <Feather name="download" size={16} color={colors.accent} />
+            <Text style={styles.exportBtnText}>Export CSV</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Categories List */}
         {loading ? (
           <View style={styles.loadingCenter}>
-            <ActivityIndicator size="large" color={Colors.accent} />
+            <ActivityIndicator size="large" color={colors.accent} />
           </View>
         ) : (
           <FlatList
@@ -368,17 +247,17 @@ export default function CategoryManagerScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (colors: any) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.bg,
+    backgroundColor: colors.bg,
   },
   flex: {
     flex: 1,
   },
   errorAlert: {
-    backgroundColor: Colors.expenseDim,
-    borderColor: Colors.expenseMid,
+    backgroundColor: colors.expenseDim,
+    borderColor: colors.expenseMid,
     borderWidth: 1,
     borderRadius: Radius.md,
     marginHorizontal: 16,
@@ -387,33 +266,33 @@ const styles = StyleSheet.create({
   },
   errorAlertText: {
     ...Typography.sm,
-    color: Colors.expense,
+    color: colors.expense,
     fontWeight: '600',
   },
   formContainer: {
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     borderRadius: Radius.lg,
     padding: 16,
     margin: 16,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
     gap: 14,
     ...Shadows.sm,
   },
   formTitle: {
     ...Typography.base,
     fontWeight: '700',
-    color: Colors.text,
+    color: colors.text,
   },
   input: {
-    backgroundColor: Colors.surface2,
-    color: Colors.text,
+    backgroundColor: colors.surface2,
+    color: colors.text,
     ...Typography.base,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   presetSection: {
     gap: 6,
@@ -421,7 +300,7 @@ const styles = StyleSheet.create({
   sectionLabel: {
     ...Typography.xs,
     fontWeight: '700',
-    color: Colors.textSub,
+    color: colors.textSub,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
@@ -433,15 +312,15 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: Radius.md,
-    backgroundColor: Colors.surface2,
+    backgroundColor: colors.surface2,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   presetItemActive: {
-    borderColor: Colors.accentLight,
-    backgroundColor: Colors.accentDim,
+    borderColor: colors.accentLight,
+    backgroundColor: colors.accentDim,
   },
   presetEmoji: {
     fontSize: 20,
@@ -470,19 +349,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   btnCancel: {
-    backgroundColor: Colors.surface2,
+    backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   btnSave: {
-    backgroundColor: Colors.accent,
+    backgroundColor: colors.accent,
   },
   btnDisabled: {
     opacity: 0.6,
   },
   btnTextCancel: {
     ...Typography.base,
-    color: Colors.textSub,
+    color: colors.textSub,
     fontWeight: '600',
   },
   btnTextSave: {
@@ -501,12 +380,28 @@ const styles = StyleSheet.create({
   listTitle: {
     ...Typography.base,
     fontWeight: '700',
-    color: Colors.text,
+    color: colors.text,
   },
   listSub: {
     ...Typography.xs,
-    color: Colors.textMuted,
+    color: colors.textMuted,
     fontWeight: '600',
+  },
+  exportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: colors.accentDim,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: colors.accent + '40',
+  },
+  exportBtnText: {
+    ...Typography.sm,
+    color: colors.accent,
+    fontWeight: '700',
   },
   listContent: {
     paddingHorizontal: 16,
@@ -518,12 +413,12 @@ const styles = StyleSheet.create({
   catRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     borderRadius: Radius.md,
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   avatar: {
     width: 42,
@@ -544,7 +439,7 @@ const styles = StyleSheet.create({
   catName: {
     ...Typography.base,
     fontWeight: '700',
-    color: Colors.text,
+    color: colors.text,
     marginBottom: 2,
   },
   colorBubbleText: {
@@ -558,10 +453,10 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     padding: 8,
-    backgroundColor: Colors.surface2,
+    backgroundColor: colors.surface2,
     borderRadius: Radius.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   actionBtnText: {
     fontSize: 14,
@@ -577,7 +472,7 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     ...Typography.sm,
-    color: Colors.textMuted,
+    color: colors.textMuted,
     fontWeight: '600',
   },
 });

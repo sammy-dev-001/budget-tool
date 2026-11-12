@@ -2,39 +2,53 @@
 // widgets/QuickAddWidget.tsx
 // Budget Tool — Premium Android Home Screen Widget
 // ============================================================
-//
-// Design:
-//  • Compact (< 120dp): balance readout + tap-to-add
-//  • Expanded (≥ 120dp): balance hero + 3 action pills
-//    (Expense → budget-tool://add?type=expense,
-//     Income  → budget-tool://add?type=income,
-//     History → budget-tool://history)
-// ============================================================
 
 import React from 'react';
 import { FlexWidget, TextWidget, SvgWidget } from 'react-native-android-widget';
 import type { HexColor } from 'react-native-android-widget/src/widgets/utils/style.props';
 
 // ─────────────────────────────────────────────────────────────
-// TOKENS (must be hex literals for react-native-android-widget)
+// TOKENS & THEMES
 // ─────────────────────────────────────────────────────────────
 
-const BG         = '#07101f' as HexColor;
-const SURFACE    = '#0f1f35' as HexColor;
-const SURFACE2   = '#162944' as HexColor;
-const ACCENT     = '#6366f1' as HexColor;
-const ACCENT_MID = '#4f46e5' as HexColor;
-const ACCENT_DK  = '#312e81' as HexColor;
-const BORDER     = '#1e3a5f' as HexColor;
-const TEXT_PRI   = '#e8f0fe' as HexColor;
-const TEXT_SEC   = '#7a9cc8' as HexColor;
-const TEXT_MUT   = '#3d6080' as HexColor;
-const GREEN      = '#10d97e' as HexColor;
-const GREEN_MID  = '#059669' as HexColor;
-const GREEN_DK   = '#064e3b' as HexColor;
-const RED        = '#ff6b6b' as HexColor;
-const RED_DK     = '#7f1d1d' as HexColor;
-const HIST_DK    = '#1e3a5f' as HexColor;
+const THEMES = {
+  dark: {
+    BG:         '#07101f' as HexColor,
+    SURFACE:    '#0f1f35' as HexColor,
+    SURFACE2:   '#162944' as HexColor,
+    ACCENT:     '#6366f1' as HexColor,
+    ACCENT_MID: '#4f46e5' as HexColor,
+    ACCENT_DK:  '#312e81' as HexColor,
+    BORDER:     '#1e3a5f' as HexColor,
+    TEXT_PRI:   '#e8f0fe' as HexColor,
+    TEXT_SEC:   '#7a9cc8' as HexColor,
+    TEXT_MUT:   '#3d6080' as HexColor,
+    GREEN:      '#10d97e' as HexColor,
+    GREEN_MID:  '#059669' as HexColor,
+    GREEN_DK:   '#064e3b' as HexColor,
+    RED:        '#ff6b6b' as HexColor,
+    RED_DK:     '#7f1d1d' as HexColor,
+    HIST_DK:    '#1e3a5f' as HexColor,
+  },
+  light: {
+    BG:         '#ffffff' as HexColor,
+    SURFACE:    '#f8fafc' as HexColor,
+    SURFACE2:   '#f1f5f9' as HexColor,
+    ACCENT:     '#4f46e5' as HexColor,
+    ACCENT_MID: '#6366f1' as HexColor,
+    ACCENT_DK:  '#e0e7ff' as HexColor,
+    BORDER:     '#e2e8f0' as HexColor,
+    TEXT_PRI:   '#0f172a' as HexColor,
+    TEXT_SEC:   '#334155' as HexColor,
+    TEXT_MUT:   '#64748b' as HexColor,
+    GREEN:      '#059669' as HexColor,
+    GREEN_MID:  '#10d97e' as HexColor,
+    GREEN_DK:   '#d1fae5' as HexColor,
+    RED:        '#dc2626' as HexColor,
+    RED_DK:     '#fee2e2' as HexColor,
+    HIST_DK:    '#e2e8f0' as HexColor,
+  }
+};
 
 // ─────────────────────────────────────────────────────────────
 // ICONS
@@ -47,6 +61,7 @@ const ICONS = {
   list:      (c: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>`,
   plus:      (c: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   chevron:   (c: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+  circle:    (c: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="${c}"><circle cx="12" cy="12" r="8"/></svg>`,
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -54,20 +69,25 @@ const ICONS = {
 // ─────────────────────────────────────────────────────────────
 
 export interface QuickAddWidgetProps {
-  /** Current height in dp from widgetInfo */
   height?: number;
-  /** Formatted balance string e.g. "₦12,450" (written by app on each save) */
   balance?: string;
-  /** Whether balance is positive */
   balancePositive?: boolean;
+  isDark?: boolean;
+  recentTxns?: Array<{
+    id: string;
+    desc: string;
+    amount: string;
+    isExpense: boolean;
+  }>;
 }
 
 // ─────────────────────────────────────────────────────────────
 // COMPACT LAYOUT  (< 120dp)
 // ─────────────────────────────────────────────────────────────
 
-function CompactWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, 'height'>) {
-  const balanceColor = balancePositive === false ? RED : GREEN;
+function CompactWidget({ balance, balancePositive, isDark }: Omit<QuickAddWidgetProps, 'height' | 'recentTxns'>) {
+  const theme = isDark ? THEMES.dark : THEMES.light;
+  const balanceColor = balancePositive === false ? theme.RED : theme.GREEN;
   const hasBalance   = Boolean(balance);
 
   return (
@@ -80,7 +100,7 @@ function CompactWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, '
         alignItems: 'center',
         borderRadius: 20,
         paddingHorizontal: 14,
-        backgroundGradient: { from: SURFACE, to: BG, orientation: 'LEFT_RIGHT' },
+        backgroundGradient: { from: theme.SURFACE, to: theme.BG, orientation: 'LEFT_RIGHT' },
       }}
     >
       {/* Accent badge */}
@@ -92,7 +112,7 @@ function CompactWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, '
           justifyContent: 'center',
           alignItems: 'center',
           marginRight: 12,
-          backgroundGradient: { from: ACCENT, to: ACCENT_MID, orientation: 'TOP_BOTTOM' },
+          backgroundGradient: { from: theme.ACCENT, to: theme.ACCENT_MID, orientation: 'TOP_BOTTOM' },
         }}
       >
         <SvgWidget svg={ICONS.plus('#ffffff')} style={{ width: 20, height: 20 }} />
@@ -102,19 +122,19 @@ function CompactWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, '
       <FlexWidget style={{ flexDirection: 'column', flex: 1 }}>
         <TextWidget
           text="BUDGET TOOL"
-          style={{ fontSize: 9, fontFamily: 'sans-serif-medium', color: TEXT_MUT }}
+          style={{ fontSize: 9, fontFamily: 'sans-serif-medium', color: theme.TEXT_MUT }}
         />
         <TextWidget
           text={hasBalance ? `Balance: ${balance}` : 'Tap to log a transaction'}
-          style={{ fontSize: 14, fontFamily: 'sans-serif-medium', color: hasBalance ? balanceColor : TEXT_PRI, marginTop: 2 }}
+          style={{ fontSize: 14, fontFamily: 'sans-serif-medium', color: hasBalance ? balanceColor : theme.TEXT_PRI, marginTop: 2 }}
         />
       </FlexWidget>
 
       {/* Arrow */}
       <FlexWidget
-        style={{ width: 30, height: 30, borderRadius: 15, justifyContent: 'center', alignItems: 'center', backgroundColor: ACCENT_DK }}
+        style={{ width: 30, height: 30, borderRadius: 15, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.ACCENT_DK }}
       >
-        <SvgWidget svg={ICONS.chevron('#6366f1')} style={{ width: 16, height: 16 }} />
+        <SvgWidget svg={ICONS.chevron(theme.ACCENT)} style={{ width: 16, height: 16 }} />
       </FlexWidget>
     </FlexWidget>
   );
@@ -125,7 +145,7 @@ function CompactWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, '
 // ─────────────────────────────────────────────────────────────
 
 function ActionPill({
-  svgIcon, label, sublabel, clickAction, gradFrom, labelColor,
+  svgIcon, label, sublabel, clickAction, gradFrom, labelColor, theme
 }: {
   svgIcon: string;
   label: string;
@@ -133,6 +153,7 @@ function ActionPill({
   clickAction: string;
   gradFrom: HexColor;
   labelColor: HexColor;
+  theme: typeof THEMES.dark;
 }) {
   return (
     <FlexWidget
@@ -145,7 +166,7 @@ function ActionPill({
         borderRadius: 16,
         paddingVertical: 12,
         marginHorizontal: 3,
-        backgroundGradient: { from: gradFrom, to: SURFACE, orientation: 'TOP_BOTTOM' },
+        backgroundGradient: { from: gradFrom, to: theme.SURFACE, orientation: 'TOP_BOTTOM' },
       }}
     >
       <SvgWidget svg={svgIcon} style={{ width: 24, height: 24, marginBottom: 6 }} />
@@ -156,7 +177,7 @@ function ActionPill({
       {sublabel ? (
         <TextWidget
           text={sublabel}
-          style={{ fontSize: 9, fontFamily: 'sans-serif', color: TEXT_MUT, marginTop: 2 }}
+          style={{ fontSize: 9, fontFamily: 'sans-serif', color: theme.TEXT_MUT, marginTop: 2 }}
         />
       ) : null}
     </FlexWidget>
@@ -167,9 +188,10 @@ function ActionPill({
 // EXPANDED LAYOUT  (≥ 120dp)
 // ─────────────────────────────────────────────────────────────
 
-function ExpandedWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, 'height'>) {
+function ExpandedWidget({ balance, balancePositive, isDark, recentTxns = [] }: Omit<QuickAddWidgetProps, 'height'>) {
+  const theme = isDark ? THEMES.dark : THEMES.light;
   const hasBalance   = Boolean(balance);
-  const balanceColor = balancePositive === false ? RED : GREEN;
+  const balanceColor = balancePositive === false ? theme.RED : theme.GREEN;
 
   return (
     <FlexWidget
@@ -179,7 +201,7 @@ function ExpandedWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, 
         flexDirection: 'column',
         borderRadius: 22,
         padding: 14,
-        backgroundGradient: { from: SURFACE, to: BG, orientation: 'TOP_BOTTOM' },
+        backgroundGradient: { from: theme.SURFACE, to: theme.BG, orientation: 'TOP_BOTTOM' },
       }}
     >
       {/* ── Header ────────────────────────────────────────── */}
@@ -192,21 +214,21 @@ function ExpandedWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, 
             style={{
               width: 28, height: 28, borderRadius: 8,
               justifyContent: 'center', alignItems: 'center', marginRight: 8,
-              backgroundGradient: { from: ACCENT, to: ACCENT_MID, orientation: 'TL_BR' },
+              backgroundGradient: { from: theme.ACCENT, to: theme.ACCENT_MID, orientation: 'TL_BR' },
             }}
           >
             <SvgWidget svg={ICONS.wallet('#ffffff')} style={{ width: 14, height: 14 }} />
           </FlexWidget>
           <TextWidget
             text="Budget Tool"
-            style={{ fontSize: 14, fontFamily: 'sans-serif-medium', color: TEXT_PRI }}
+            style={{ fontSize: 14, fontFamily: 'sans-serif-medium', color: theme.TEXT_PRI }}
           />
         </FlexWidget>
 
         {/* Balance chip */}
         {hasBalance && (
           <FlexWidget
-            style={{ backgroundColor: balancePositive === false ? RED_DK : GREEN_DK, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 }}
+            style={{ backgroundColor: balancePositive === false ? theme.RED_DK : theme.GREEN_DK, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 }}
           >
             <TextWidget
               text={`${balancePositive === false ? '↓' : '↑'} ${balance}`}
@@ -216,37 +238,57 @@ function ExpandedWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, 
         )}
       </FlexWidget>
 
-      {/* ── Divider ───────────────────────────────────────── */}
-      <FlexWidget
-        style={{ width: 'match_parent', height: 1, backgroundColor: BORDER, marginBottom: 10 }}
-      />
-
       {/* ── 3 Action pills ────────────────────────────────── */}
-      <FlexWidget style={{ flexDirection: 'row', width: 'match_parent', flex: 1 }}>
+      <FlexWidget style={{ flexDirection: 'row', width: 'match_parent', marginBottom: 10 }}>
         <ActionPill
-          svgIcon={ICONS.arrowDown('#ff6b6b')}
+          svgIcon={ICONS.arrowDown(theme.RED)}
           label="Expense"
-          sublabel="log spending"
           clickAction="OPEN_EXPENSE"
-          gradFrom={RED_DK}
-          labelColor={RED}
+          gradFrom={theme.RED_DK}
+          labelColor={theme.RED}
+          theme={theme}
         />
         <ActionPill
-          svgIcon={ICONS.arrowUp('#10d97e')}
+          svgIcon={ICONS.arrowUp(theme.GREEN)}
           label="Income"
-          sublabel="log income"
           clickAction="OPEN_INCOME"
-          gradFrom={GREEN_DK}
-          labelColor={GREEN}
+          gradFrom={theme.GREEN_DK}
+          labelColor={theme.GREEN}
+          theme={theme}
         />
         <ActionPill
-          svgIcon={ICONS.list('#7a9cc8')}
+          svgIcon={ICONS.list(theme.TEXT_SEC)}
           label="History"
-          sublabel="all entries"
           clickAction="OPEN_HISTORY"
-          gradFrom={HIST_DK}
-          labelColor={TEXT_SEC}
+          gradFrom={theme.HIST_DK}
+          labelColor={theme.TEXT_SEC}
+          theme={theme}
         />
+      </FlexWidget>
+
+      {/* ── Divider ───────────────────────────────────────── */}
+      <FlexWidget style={{ width: 'match_parent', height: 1, backgroundColor: theme.BORDER, marginBottom: 8 }} />
+
+      {/* ── Recent Transactions ───────────────────────────── */}
+      <FlexWidget style={{ flexDirection: 'column', flex: 1 }}>
+        {recentTxns.length === 0 ? (
+          <FlexWidget style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <TextWidget text="No recent transactions" style={{ fontSize: 12, color: theme.TEXT_MUT, fontFamily: 'sans-serif-medium' }} />
+          </FlexWidget>
+        ) : (
+          recentTxns.map((txn, index) => (
+            <FlexWidget key={txn.id || String(index)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 }}>
+              <FlexWidget style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <SvgWidget svg={ICONS.circle(txn.isExpense ? theme.RED : theme.GREEN)} style={{ width: 8, height: 8, marginRight: 8 }} />
+                <TextWidget text={txn.desc} style={{ fontSize: 13, color: theme.TEXT_PRI, fontFamily: 'sans-serif' }} />
+              </FlexWidget>
+              <TextWidget 
+                text={`${txn.isExpense ? '-' : '+'}${txn.amount}`} 
+                style={{ fontSize: 13, color: txn.isExpense ? theme.RED : theme.GREEN, fontFamily: 'sans-serif-medium' }} 
+              />
+            </FlexWidget>
+          ))
+        )}
       </FlexWidget>
     </FlexWidget>
   );
@@ -256,8 +298,8 @@ function ExpandedWidget({ balance, balancePositive }: Omit<QuickAddWidgetProps, 
 // MAIN EXPORT
 // ─────────────────────────────────────────────────────────────
 
-export function QuickAddWidget({ height = 80, balance, balancePositive }: QuickAddWidgetProps) {
-  return height >= 120
-    ? <ExpandedWidget balance={balance} balancePositive={balancePositive} />
-    : <CompactWidget  balance={balance} balancePositive={balancePositive} />;
+export function QuickAddWidget({ height = 80, balance, balancePositive, isDark = true, recentTxns = [] }: QuickAddWidgetProps) {
+  return height >= 160
+    ? <ExpandedWidget balance={balance} balancePositive={balancePositive} isDark={isDark} recentTxns={recentTxns} />
+    : <CompactWidget  balance={balance} balancePositive={balancePositive} isDark={isDark} />;
 }

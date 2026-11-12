@@ -1,7 +1,13 @@
 node_modules/
 .expo/
-android/
+android/build/
+android/app/build/
+android/.gradle/
+android/.kotlin/
+android/*.log
 ios/
 .gemini/
 .git/
 *.log
+fix*.py
+refactor.py

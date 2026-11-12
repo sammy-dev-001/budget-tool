@@ -1,14 +1,28 @@
 import React from 'react';
+import { Appearance } from 'react-native';
 import { requestWidgetUpdate } from 'react-native-android-widget';
 import { QuickAddWidget } from '../widgets/QuickAddWidget';
-import { fetchNetBalance } from './db';
+import { fetchNetBalance, fetchRecentTransactions } from './db';
 import { formatNGN } from './theme';
 
 export async function syncWidgetBalance() {
   try {
-    const net = await fetchNetBalance();
+    const [net, recentTxnsRaw] = await Promise.all([
+      fetchNetBalance(),
+      fetchRecentTransactions(3)
+    ]);
     const balance = formatNGN(net, true);
     const balancePositive = net >= 0;
+    
+    const recentTxns = recentTxnsRaw.map(t => ({
+      id: t.id.toString(),
+      desc: t.raw || t.category,
+      amount: formatNGN(t.amount, true),
+      isExpense: t.type === 'expense'
+    }));
+
+    const colorScheme = Appearance.getColorScheme();
+    const isDark = colorScheme === 'dark' || colorScheme == null;
 
     await requestWidgetUpdate({
       widgetName: 'QuickAddWidget',
@@ -17,6 +31,8 @@ export async function syncWidgetBalance() {
           height={widgetInfo.height}
           balance={balance}
           balancePositive={balancePositive}
+          isDark={isDark}
+          recentTxns={recentTxns}
         />
       ),
     });

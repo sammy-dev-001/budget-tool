@@ -16,14 +16,15 @@ import {
   Pressable,
   ScrollView,
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { processTransaction, ToggleValue, Transaction } from './processTransaction';
 import { useTransactionActions } from './hooks/useTransactionActions';
-import {
-  Colors, Typography, Radius, Shadows,
-  CATEGORY_ICONS, categoryColor, formatNGN,
-} from './theme';
+import { Typography, Radius, Shadows, CATEGORY_ICONS, categoryColor, formatNGN } from './theme';
+import { useTheme } from './theme/ThemeContext';
 import { fetchAllCategories, CategoryRow } from './db';
 import { CategoryPickerModal } from './components/CategoryPickerModal';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
 import { useNavigation } from '@react-navigation/native';
 import { RootNavigationProp } from './types/navigation';
 
@@ -46,9 +47,9 @@ interface SmartInputBarProps {
 // ─────────────────────────────────────────────────────────────
 
 const TOGGLE_OPTIONS: { label: string; value: ToggleValue }[] = [
-  { label: '↑ Income',  value: 'income'  },
-  { label: '⚡ Auto',   value: 'auto'    },
-  { label: '↓ Expense', value: 'expense' },
+  { label: 'Income',  value: 'income'  },
+  { label: 'Auto',    value: 'auto'    },
+  { label: 'Expense', value: 'expense' },
 ];
 
 // ─────────────────────────────────────────────────────────────
@@ -62,6 +63,8 @@ function SegmentedToggle({
   value: ToggleValue;
   onChange: (v: ToggleValue) => void;
 }) {
+  const { colors } = useTheme();
+  const toggleStyles = getToggleStyles(colors);
   const slideAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -79,14 +82,14 @@ function SegmentedToggle({
     outputRange: ['0%', '33.33%', '66.66%'],
   });
 
-  const pillColor = value === 'income' ? Colors.income : value === 'expense' ? Colors.expense : Colors.accent;
+  const pillColor = value === 'income' ? colors.income : value === 'expense' ? colors.expense : colors.accent;
 
   return (
     <View style={toggleStyles.wrapper}>
       <Animated.View style={[toggleStyles.pill, { left: slideLeft, backgroundColor: pillColor + '20', borderColor: pillColor + '60' }]} />
       {TOGGLE_OPTIONS.map((opt) => {
         const isActive = opt.value === value;
-        const activeColor = opt.value === 'income' ? Colors.income : opt.value === 'expense' ? Colors.expense : Colors.accentLight;
+        const activeColor = opt.value === 'income' ? colors.income : opt.value === 'expense' ? colors.expense : colors.accentLight;
         return (
           <TouchableOpacity
             key={opt.value}
@@ -96,7 +99,7 @@ function SegmentedToggle({
             accessibilityState={{ checked: isActive }}
             accessibilityLabel={`Set type to ${opt.label}`}
           >
-            <Text style={[toggleStyles.label, { color: isActive ? activeColor : Colors.textMuted }]}>
+            <Text style={[toggleStyles.label, { color: isActive ? activeColor : colors.textMuted }]}>
               {opt.label}
             </Text>
           </TouchableOpacity>
@@ -106,16 +109,16 @@ function SegmentedToggle({
   );
 }
 
-const toggleStyles = StyleSheet.create({
+const getToggleStyles = (colors: any) => StyleSheet.create({
   wrapper: {
     flexDirection: 'row',
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     borderRadius: Radius.md,
     padding: 3,
     position: 'relative',
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   pill: {
     position: 'absolute',
@@ -150,6 +153,8 @@ function ParsedCard({
   parsed: Transaction | null;
   visible: boolean;
 }) {
+  const { colors } = useTheme();
+  const cardStyles = getCardStyles(colors);
   const fade  = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(8)).current;
 
@@ -165,8 +170,8 @@ function ParsedCard({
   }, [visible]);
 
   const isIncome = parsed?.type === 'income';
-  const catColor = parsed ? categoryColor(parsed.category) : Colors.textMuted;
-  const catIcon  = parsed ? (CATEGORY_ICONS[parsed.category] ?? '📌') : '';
+  const catColor = parsed ? categoryColor(parsed.category) : colors.textMuted;
+  const catIconName  = parsed ? (CATEGORY_ICONS[parsed.category] ?? 'tag') : 'tag';
 
   if (!parsed || parsed.amount === 0) return null;
 
@@ -180,7 +185,9 @@ function ParsedCard({
     >
       {/* Icon + description */}
       <View style={cardStyles.row}>
-        <Text style={cardStyles.bigIcon}>{catIcon}</Text>
+        <View style={cardStyles.bigIcon}>
+          <Feather name={catIconName as any} size={24} color={catColor} />
+        </View>
         <View style={cardStyles.mid}>
           <Text style={cardStyles.label} numberOfLines={1}>
             {parsed.description
@@ -190,12 +197,12 @@ function ParsedCard({
           <View style={cardStyles.chipRow}>
             <Chip
               label={parsed.type.toUpperCase()}
-              color={isIncome ? Colors.income : Colors.expense}
+              color={isIncome ? colors.income : colors.expense}
             />
             <Chip label={parsed.category} color={catColor} />
           </View>
         </View>
-        <Text style={[cardStyles.amount, { color: isIncome ? Colors.income : Colors.expense }]}>
+        <Text style={[cardStyles.amount, { color: isIncome ? colors.income : colors.expense }]}>
           {isIncome ? '+' : '−'}{formatNGN(parsed.amount, true)}
         </Text>
       </View>
@@ -203,19 +210,19 @@ function ParsedCard({
   );
 }
 
-const cardStyles = StyleSheet.create({
+const getCardStyles = (colors: any) => StyleSheet.create({
   card: {
     borderRadius: Radius.md,
     padding: 12,
     borderWidth: 1,
   },
   incomeCard: {
-    backgroundColor: Colors.incomeDim,
-    borderColor: Colors.incomeMid + '50',
+    backgroundColor: colors.incomeDim,
+    borderColor: colors.incomeMid + '50',
   },
   expenseCard: {
-    backgroundColor: Colors.expenseDim,
-    borderColor: Colors.expenseMid + '40',
+    backgroundColor: colors.expenseDim,
+    borderColor: colors.expenseMid + '40',
   },
   row: {
     flexDirection: 'row',
@@ -223,7 +230,10 @@ const cardStyles = StyleSheet.create({
     gap: 10,
   },
   bigIcon: {
-    fontSize: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 32,
+    height: 32,
   },
   mid: {
     flex: 1,
@@ -232,7 +242,7 @@ const cardStyles = StyleSheet.create({
   label: {
     ...Typography.sm,
     fontWeight: '600',
-    color: Colors.text,
+    color: colors.text,
     lineHeight: 18,
   },
   chipRow: {
@@ -272,6 +282,9 @@ export const SmartInputBar = ({
   forcedDescription,
   initialToggle,
 }: SmartInputBarProps) => {
+  const { colors, isDark } = useTheme();
+  const inputStyles = React.useMemo(() => getInputStyles(colors), [colors]);
+  const insets = useSafeAreaInsets();
   const [inputText, setInputText] = useState('');
   const [toggle,    setToggle]    = useState<ToggleValue>(initialToggle ?? 'auto');
   const [parsed,    setParsed]    = useState<Transaction | null>(null);
@@ -366,18 +379,25 @@ export const SmartInputBar = ({
 
   const canSubmit  = parsed !== null && parsed.amount > 0 && saveStatus !== 'saving';
   const isIncome   = parsed?.type === 'income';
-  const activeColor = isIncome ? Colors.income : Colors.expense;
+  const activeColor = isIncome ? colors.income : colors.expense;
 
   const inputBorderColor = glowAnim.interpolate({
     inputRange:  [0, 1],
-    outputRange: [Colors.border, canSubmit ? activeColor : Colors.accent],
+    outputRange: [colors.border, canSubmit ? activeColor : colors.accent],
   });
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={inputStyles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+      style={[inputStyles.container, { paddingBottom: Math.max(insets.bottom, 12) }]}
     >
+      <BlurView
+        intensity={isDark ? 40 : 80}
+        tint={isDark ? 'dark' : 'light'}
+        style={StyleSheet.absoluteFill}
+      />
+      
       {/* Toggle */}
       <SegmentedToggle value={toggle} onChange={setToggle} />
 
@@ -397,7 +417,7 @@ export const SmartInputBar = ({
           onFocus={handleFocus}
           onBlur={handleBlur}
           placeholder={placeholder}
-          placeholderTextColor={Colors.textMuted}
+          placeholderTextColor={colors.textMuted}
           autoFocus
           autoCorrect={false}
           autoCapitalize="none"
@@ -453,7 +473,7 @@ export const SmartInputBar = ({
              </TouchableOpacity>
              {categories.map((c) => {
                 const isSelected = overrideCategory ? overrideCategory === c.name : parsed.category === c.name;
-                const catColorStr = c.color || Colors.accent;
+                const catColorStr = c.color || colors.accent;
                 return (
                   <TouchableOpacity
                     key={c.id}
@@ -490,17 +510,20 @@ export const SmartInputBar = ({
 // STYLES
 // ─────────────────────────────────────────────────────────────
 
-const inputStyles = StyleSheet.create({
+const getInputStyles = (colors: any) => StyleSheet.create({
   container: {
-    backgroundColor: Colors.bg,
-    padding: 12,
-    borderRadius: Radius.xl,
+    backgroundColor: colors.bg + '50', // translucent
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border + '50',
     gap: 10,
+    overflow: 'hidden',
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface + '90', // more transparent
     borderRadius: Radius.lg,
     borderWidth: 1.5,
     paddingHorizontal: 4,
@@ -509,7 +532,7 @@ const inputStyles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    color: Colors.text,
+    color: colors.text,
     ...Typography.md,
     fontWeight: '500',
     paddingHorizontal: 12,
@@ -521,16 +544,16 @@ const inputStyles = StyleSheet.create({
     borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.surface2,
+    backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
   },
   submitBtnActive: {
     // dynamic color applied inline
   },
   submitBtnError: {
-    backgroundColor: Colors.expense,
-    borderColor:     Colors.expense,
+    backgroundColor: colors.expense,
+    borderColor:     colors.expense,
   },
   submitBtnPressed: {
     opacity: 0.75,
@@ -538,7 +561,7 @@ const inputStyles = StyleSheet.create({
   },
   submitIcon: {
     ...Typography.lg,
-    color: Colors.textMuted,
+    color: colors.textMuted,
     fontWeight: '700',
   },
   submitIconActive: {
@@ -546,7 +569,7 @@ const inputStyles = StyleSheet.create({
   },
   hint: {
     ...Typography.xs,
-    color: Colors.textMuted,
+    color: colors.textMuted,
     textAlign: 'center',
     opacity: 0.8,
   },
@@ -560,9 +583,9 @@ const inputStyles = StyleSheet.create({
   catChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: colors.border,
     borderRadius: Radius.full,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -574,7 +597,7 @@ const inputStyles = StyleSheet.create({
   catChipText: {
     ...Typography.xs,
     fontWeight: '600',
-    color: Colors.textSub,
+    color: colors.textSub,
   },
 });
 

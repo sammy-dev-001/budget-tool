@@ -586,18 +586,35 @@ export async function fetchDailySpending(days = 7): Promise<DailySpend[]> {
 }
 
 /**
- * Paginated fetch of ALL transactions, newest first.
+ * Paginated fetch of transactions, optionally filtered by type or category.
  * @param limit  rows per page
  * @param offset skip N rows
+ * @param filter 'all', 'income', 'expense', or a category name
  */
 export async function fetchTransactionsPaginated(
   limit = 50,
-  offset = 0
+  offset = 0,
+  filter = 'all'
 ): Promise<TransactionRow[]> {
   const db = getDatabase();
+  
+  let whereClause = '';
+  const params: any[] = [];
+
+  if (filter === 'income' || filter === 'expense') {
+    whereClause = 'WHERE t.type = ?';
+    params.push(filter);
+  } else if (filter !== 'all') {
+    // If not 'all', 'income', or 'expense', assume it's a category name
+    whereClause = 'WHERE COALESCE(c.name, t.category) = ?';
+    params.push(filter);
+  }
+
+  params.push(limit, offset);
+
   return db.getAllAsync<TransactionRow>(
-    `${SELECT_TRANSACTIONS_JOIN} ORDER BY t.date DESC LIMIT ? OFFSET ?;`,
-    [limit, offset]
+    `${SELECT_TRANSACTIONS_JOIN} ${whereClause} ORDER BY t.date DESC LIMIT ? OFFSET ?;`,
+    params
   );
 }
 
@@ -693,3 +710,4 @@ export async function getWidgetCategory(widgetId: number): Promise<string | null
   );
   return rows.length > 0 ? rows[0].category_name : null;
 }
+

@@ -9,6 +9,11 @@
     "module": "esnext",
     "esModuleInterop": true
   },
+  "ts-node": {
+    "compilerOptions": {
+      "module": "CommonJS"
+    }
+  },
   "include": [
     "**/*"
   ],

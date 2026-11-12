@@ -31,10 +31,14 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { RootNavigationProp, AllTransactionsRouteProp } from '../types/navigation';
+import * as Haptics from 'expo-haptics';
 import { fetchTransactionsPaginated, fetchAllCategories, TransactionRow, CategoryRow } from '../db';
 import { useTransactionActions } from '../hooks/useTransactionActions';
+import { useInfiniteTransactions, useAllCategories } from '../hooks/useQueries';
+import { useQueryClient } from '@tanstack/react-query';
 import { EVENTS } from '../events';
-import { Colors, Typography, Radius, CATEGORY_ICONS, categoryColor, formatNGN } from '../theme';
+import { Typography, Radius, CATEGORY_ICONS, categoryColor, formatNGN } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 // ─────────────────────────────────────────────────────────────
 // TYPES
@@ -86,6 +90,8 @@ function SwipeableRow({
   onDelete: (id: number) => void;
   onEdit: (id: number) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = getStyles(colors);
   const isExpense = item.type === 'expense';
   const translateX = useRef(new Animated.Value(0)).current;
   const revealOpacity = useRef(new Animated.Value(0)).current;
@@ -151,7 +157,7 @@ function SwipeableRow({
               <Text
                 style={[
                   styles.rowAmount,
-                  { color: isExpense ? Colors.expense : Colors.income },
+                  { color: isExpense ? colors.expense : colors.income },
                 ]}
               >
                 {isExpense ? '−' : '+'}{formatNGN(item.amount, true)}
@@ -171,62 +177,45 @@ function SwipeableRow({
 const PAGE_SIZE = 60;
 
 export default function AllTransactionsScreen() {
+  const { colors, isDark } = useTheme();
+  const styles = React.useMemo(() => getStyles(colors), [colors]);
   const navigation = useNavigation<RootNavigationProp>();
   const route = useRoute<AllTransactionsRouteProp>();
-  const [rows, setRows]           = useState<TransactionRow[]>([]);
-  const [loading, setLoading]     = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore]     = useState(true);
-  const [filter, setFilter]       = useState<FilterType>(route.params?.filter || 'all');
-  const [categories, setCategories] = useState<CategoryRow[]>([]);
-  const offsetRef = useRef(0);
-  const { removeTransaction }     = useTransactionActions();
+  const queryClient = useQueryClient();
+  const [filter, setFilter] = useState<FilterType>(route.params?.filter || 'all');
+  const { removeTransaction } = useTransactionActions();
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading: loading,
+    refetch,
+    isRefetching,
+  } = useInfiniteTransactions(PAGE_SIZE, filter as any);
 
-  const loadPage = useCallback(async (reset = false) => {
-    const offset = reset ? 0 : offsetRef.current;
-    try {
-      const page = await fetchTransactionsPaginated(PAGE_SIZE, offset);
-      if (reset) {
-        setRows(page);
-        offsetRef.current = page.length;
-      } else {
-        setRows((prev) => [...prev, ...page]);
-        offsetRef.current += page.length;
-      }
-      setHasMore(page.length === PAGE_SIZE);
-    } catch (err) {
-      console.error('[AllTransactions] load error:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-      setLoadingMore(false);
-    }
-  }, []);
+  const { data: categories = [] } = useAllCategories();
+
+  const rows = React.useMemo(() => {
+    return data?.pages.flatMap((page) => page.data) || [];
+  }, [data]);
 
   useEffect(() => {
-    setLoading(true);
-    loadPage(true);
-    
-    fetchAllCategories().then(setCategories);
-
     const sub = DeviceEventEmitter.addListener(EVENTS.DB_UPDATED, () => {
-      loadPage(true);
-      fetchAllCategories().then(setCategories);
+      refetch();
     });
     return () => sub.remove();
-  }, [loadPage]);
+  }, [refetch]);
 
   const onRefresh = useCallback(() => {
-    setRefreshing(true);
-    loadPage(true);
-  }, [loadPage]);
+    refetch();
+  }, [refetch]);
 
   const onEndReached = useCallback(() => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    loadPage(false);
-  }, [loadingMore, hasMore, loadPage]);
+    if (hasNextPage && !isFetchingNextPage) {
+      fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const handleDelete = useCallback((id: number) => {
     Alert.alert('Delete Transaction', 'Remove this entry permanently?', [
@@ -236,19 +225,13 @@ export default function AllTransactionsScreen() {
         style: 'destructive',
         onPress: async () => {
           await removeTransaction(id);
-          setRows((prev) => prev.filter((r) => r.id !== id));
         },
       },
     ]);
   }, [removeTransaction]);
 
   // ── Filtered + grouped ───────────────────────────────────
-  const filteredRows = rows.filter((r) => {
-    if (filter === 'all') return true;
-    if (filter === 'income' || filter === 'expense') return r.type === filter;
-    return r.category === filter || r.category_name === filter;
-  });
-  const sections = groupByDate(filteredRows);
+  const sections = groupByDate(rows);
 
   // ── Render helpers ───────────────────────────────────────
   const renderItem = useCallback(
@@ -281,32 +264,41 @@ export default function AllTransactionsScreen() {
       <View style={styles.filterStripWrapper}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterStrip}>
           <TouchableOpacity
-            style={[styles.filterChip, filter === 'all' && getFilterChipActiveStyle('all')]}
-            onPress={() => setFilter('all')}
+            style={[styles.filterChip, filter === 'all' && getFilterChipActiveStyle(colors, 'all')]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              setFilter('all');
+            }}
           >
-            <Text style={[styles.filterLabel, filter === 'all' && getFilterLabelActiveStyle('all')]}>All</Text>
+            <Text style={[styles.filterLabel, filter === 'all' && getFilterLabelActiveStyle(colors, 'all')]}>All</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.filterChip, filter === 'income' && getFilterChipActiveStyle('income')]}
-            onPress={() => setFilter('income')}
+            style={[styles.filterChip, filter === 'income' && getFilterChipActiveStyle(colors, 'income')]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              setFilter('income');
+            }}
           >
-            <Text style={[styles.filterLabel, filter === 'income' && getFilterLabelActiveStyle('income')]}>
+            <Text style={[styles.filterLabel, filter === 'income' && getFilterLabelActiveStyle(colors, 'income')]}>
               <Feather name="trending-up" size={14} /> Income
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.filterChip, filter === 'expense' && getFilterChipActiveStyle('expense')]}
-            onPress={() => setFilter('expense')}
+            style={[styles.filterChip, filter === 'expense' && getFilterChipActiveStyle(colors, 'expense')]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              setFilter('expense');
+            }}
           >
-            <Text style={[styles.filterLabel, filter === 'expense' && getFilterLabelActiveStyle('expense')]}>
+            <Text style={[styles.filterLabel, filter === 'expense' && getFilterLabelActiveStyle(colors, 'expense')]}>
               <Feather name="trending-down" size={14} /> Expense
             </Text>
           </TouchableOpacity>
           {categories.map((c) => {
             const isActive = filter === c.name;
-            const activeBg = isActive ? c.color + '25' : Colors.surface;
-            const activeBorder = isActive ? c.color : Colors.border;
-            const activeText = isActive ? c.color : Colors.textSub;
+            const activeBg = isActive ? c.color + '25' : colors.surface;
+            const activeBorder = isActive ? c.color : colors.border;
+            const activeText = isActive ? c.color : colors.textSub;
             return (
               <TouchableOpacity
                 key={c.id}
@@ -324,7 +316,7 @@ export default function AllTransactionsScreen() {
 
       {loading && rows.length === 0 ? (
         <View style={styles.loadingCenter}>
-          <ActivityIndicator size="large" color={Colors.accent} />
+          <ActivityIndicator size="large" color={colors.accent} />
         </View>
       ) : (
         <SectionList
@@ -338,15 +330,15 @@ export default function AllTransactionsScreen() {
           onEndReachedThreshold={0.3}
           refreshControl={
             <RefreshControl
-              refreshing={refreshing}
+              refreshing={isRefetching && !isFetchingNextPage}
               onRefresh={onRefresh}
-              tintColor={Colors.accent}
-              colors={[Colors.accent]}
+              tintColor={colors.accent}
+              colors={[colors.accent]}
             />
           }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <Feather name="file-text" size={48} color={Colors.borderMid} style={{ marginBottom: 8 }} />
+              <Feather name="file-text" size={48} color={colors.borderMid} style={{ marginBottom: 8 }} />
               <Text style={styles.emptyTitle}>No transactions yet</Text>
               <Text style={styles.emptyHint}>
                 Use the + button or widget to log your first one
@@ -354,8 +346,8 @@ export default function AllTransactionsScreen() {
             </View>
           }
           ListFooterComponent={
-            loadingMore ? (
-              <ActivityIndicator size="small" color={Colors.accent} style={{ marginVertical: 16 }} />
+            isFetchingNextPage ? (
+              <ActivityIndicator size="small" color={colors.accent} style={{ marginVertical: 16 }} />
             ) : null
           }
         />
@@ -368,36 +360,47 @@ export default function AllTransactionsScreen() {
 // STYLES
 // ─────────────────────────────────────────────────────────────
 
-const filterBgMap: Record<FilterType, string> = {
-  all:     Colors.accentDim,
-  income:  Colors.incomeDim,
-  expense: Colors.expenseDim,
+const getFilterChipActiveStyle = (colors: any, f: FilterType) => {
+  const filterBgMap: Record<FilterType, string> = {
+    all:     colors.accentDim,
+    income:  colors.incomeDim,
+    expense: colors.expenseDim,
+    [f]:     colors.surface2, // fallback
+  };
+  const filterColorMap: Record<FilterType, string> = {
+    all:     colors.accentLight,
+    income:  colors.income,
+    expense: colors.expense,
+    [f]:     colors.text, // fallback
+  };
+  return {
+    backgroundColor: filterBgMap[f] || colors.surface2,
+    borderColor: (filterColorMap[f] || colors.border) + '60',
+  };
 };
-const filterColorMap: Record<FilterType, string> = {
-  all:     Colors.accentLight,
-  income:  Colors.income,
-  expense: Colors.expense,
+
+const getFilterLabelActiveStyle = (colors: any, f: FilterType) => {
+  const filterColorMap: Record<FilterType, string> = {
+    all:     colors.accentLight,
+    income:  colors.income,
+    expense: colors.expense,
+    [f]:     colors.text, // fallback
+  };
+  return {
+    color: filterColorMap[f] || colors.text,
+  };
 };
 
-const getFilterChipActiveStyle = (f: FilterType) => ({
-  backgroundColor: filterBgMap[f],
-  borderColor: filterColorMap[f] + '60',
-});
-
-const getFilterLabelActiveStyle = (f: FilterType) => ({
-  color: filterColorMap[f],
-});
-
-const styles = StyleSheet.create({
+const getStyles = (colors: any) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.bg,
+    backgroundColor: colors.bg,
   },
 
   // ── Filter ───────────────────────────────────────────────
   filterStripWrapper: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
+    borderBottomColor: colors.border,
   },
   filterStrip: {
     flexDirection: 'row',
@@ -412,13 +415,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   filterLabel: {
     ...Typography.sm,
     fontWeight: '600',
-    color: Colors.textSub,
+    color: colors.textSub,
   },
 
   // ── List ─────────────────────────────────────────────────
@@ -429,12 +432,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 18,
     paddingBottom: 6,
-    backgroundColor: Colors.bg,
+    backgroundColor: colors.bg,
   },
   sectionHeaderText: {
     ...Typography.xs,
     fontWeight: '700',
-    color: Colors.textMuted,
+    color: colors.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 1.2,
   },
@@ -453,7 +456,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 70,
-    backgroundColor: Colors.expenseDark,
+    backgroundColor: colors.expenseDark,
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: Radius.md,
@@ -461,7 +464,7 @@ const styles = StyleSheet.create({
   transactionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     borderRadius: Radius.md,
     overflow: 'hidden',
     paddingRight: 16,
@@ -487,12 +490,12 @@ const styles = StyleSheet.create({
   rowDesc: {
     ...Typography.base,
     fontWeight: '600',
-    color: Colors.text,
+    color: colors.text,
     marginBottom: 3,
   },
   rowMeta: {
     ...Typography.xs,
-    color: Colors.textMuted,
+    color: colors.textMuted,
   },
   rowRight: {
     alignItems: 'flex-end',
@@ -516,11 +519,11 @@ const styles = StyleSheet.create({
   emptyTitle: {
     ...Typography.md,
     fontWeight: '700',
-    color: Colors.textSub,
+    color: colors.textSub,
   },
   emptyHint: {
     ...Typography.sm,
-    color: Colors.textMuted,
+    color: colors.textMuted,
     textAlign: 'center',
     paddingHorizontal: 32,
     lineHeight: 18,

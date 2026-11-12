@@ -5,7 +5,8 @@ import { useRoute } from '@react-navigation/native';
 import { requestWidgetUpdate } from 'react-native-android-widget';
 
 import { CategoryRow, fetchAllCategories, setWidgetCategory, fetchAggregatedTotalsByCategory } from '../db';
-import { Colors, Radius, Typography } from '../theme';
+import { Radius, Typography } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 import type { RootStackParamList, WidgetConfigRouteProp } from '../types/navigation';
 import { CategoryWidget } from '../../widgets/CategoryWidget';
 
@@ -14,6 +15,8 @@ export default function WidgetConfigScreen({
 }: {
   navigation: NativeStackNavigationProp<RootStackParamList, 'WidgetConfig'>;
 }) {
+  const { colors, isDark } = useTheme();
+  const styles = React.useMemo(() => getStyles(colors), [colors]);
   const route = useRoute<WidgetConfigRouteProp>();
   const widgetId = route.params?.widgetId ? Number(route.params.widgetId) : 0;
   
@@ -46,7 +49,7 @@ export default function WidgetConfigScreen({
 
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor={Colors.surface} />
+      <StatusBar barStyle="light-content" backgroundColor={colors.surface} />
       
       <View style={styles.header}>
         <Text style={styles.title}>Widget Category</Text>
@@ -60,7 +63,7 @@ export default function WidgetConfigScreen({
             style={styles.card}
             onPress={() => handleSelectCategory(cat.name)}
           >
-            <View style={[styles.iconWrapper, { backgroundColor: cat.color || Colors.surface2 }]}>
+            <View style={[styles.iconWrapper, { backgroundColor: cat.color || colors.surface2 }]}>
               <Text style={styles.iconText}>{cat.icon || '🏷️'}</Text>
             </View>
             <Text style={styles.catName}>{cat.name}</Text>
@@ -74,24 +77,24 @@ export default function WidgetConfigScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (colors: any) => StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Colors.bg,
+    backgroundColor: colors.bg,
   },
   header: {
     padding: 20,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
+    borderBottomColor: colors.border,
   },
   title: {
     ...Typography.xl,
     fontWeight: '800',
-    color: Colors.text,
+    color: colors.text,
   },
   sub: {
     ...Typography.sm,
-    color: Colors.textSub,
+    color: colors.textSub,
     marginTop: 4,
   },
   scroll: {
@@ -101,7 +104,7 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: colors.surface,
     padding: 16,
     borderRadius: Radius.lg,
   },
@@ -119,11 +122,11 @@ const styles = StyleSheet.create({
   catName: {
     ...Typography.lg,
     fontWeight: '600',
-    color: Colors.text,
+    color: colors.text,
   },
   emptyText: {
     ...Typography.base,
-    color: Colors.textSub,
+    color: colors.textSub,
     textAlign: 'center',
     marginTop: 40,
   },
